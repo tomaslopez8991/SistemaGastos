@@ -373,14 +373,14 @@
         </div>
     </div>
 
-    <script src="~/js/site.js" asp-append-version="true"></script>
-    <script src="https://cdn.jsdelivr.net/npm/intro.js@7.2.0/intro.min.js"></script>
-    <script src="~/js/notifications.js" asp-append-version="true"></script>
-    <partial name="_NotificationPartial" />
     @if (TempData["ShowLoginNotifications"] is bool show && show)
     {
         <script>window._showLoginNotifications = true;</script>
     }
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    <script src="https://cdn.jsdelivr.net/npm/intro.js@7.2.0/intro.min.js"></script>
+    <script src="~/js/notifications.js" asp-append-version="true"></script>
+    <partial name="_NotificationPartial" />
     @await RenderSectionAsync("Scripts", required: false)
 @if (Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") == "Development")
 {

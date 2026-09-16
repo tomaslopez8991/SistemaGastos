@@ -15,18 +15,24 @@
      data-url-multiple-form="@Url.Action("GetMultipleForm", "CreditCardTransaction")"
      data-url-totals="@Url.Action("GetTotals", "CreditCardTransaction")"
      data-url-category-breakdown="@Url.Action("GetCategoryBreakdown", "CreditCardTransaction")"
+     data-url-compare-statement="@Url.Action("CompareStatement", "CreditCardTransaction")"
+     data-url-apply-statement="@Url.Action("ApplyStatement", "CreditCardTransaction")"
      data-intro="Controlá consumos con tarjeta, cuotas y deuda total. Los montos en USD se convierten al dólar bolsa."
      data-step="1">
 
     @* Header *@
-    <div class="d-flex justify-content-between align-items-start mb-4">
+    <div class="d-flex justify-content-between align-items-start mb-4 gap-3 flex-wrap">
         <div>
             <h2 class="fw-semibold mb-0" style="font-size:22px;">
                 <i class="fa-regular fa-credit-card text-primary me-2"></i>Tarjetas de crédito
             </h2>
             <p class="text-muted mb-0" style="font-size:13px;">Controlá tus consumos en tarjetas de crédito</p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex gap-2 flex-wrap">
+            <button id="btnCompareStatement"
+                    class="btn btn-outline-primary btn-sm d-flex align-items-center gap-2">
+                <i class="fas fa-file-excel"></i>Conciliar Excel
+            </button>
             <button id="deleteSelectedBtn"
                     class="btn btn-outline-danger btn-sm d-flex align-items-center gap-2"
                     disabled>
@@ -137,6 +143,59 @@
         <div id="card-grid-wrapper"></div>
     </div>
 
+</div>
+
+<div class="modal fade" id="ccStatementModal" tabindex="-1" aria-labelledby="ccStatementModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title" id="ccStatementModalLabel">Conciliar consumos</h5>
+                    <p class="text-body-secondary small mb-0">Compará el resumen completo en ARS y USD y resolvé sus diferencias.</p>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <form id="ccStatementForm" class="cc-reconcile-upload" enctype="multipart/form-data">
+                    <div>
+                        <label for="ccStatementAccount" class="form-label">Tarjeta</label>
+                        <select id="ccStatementAccount" name="accountID" class="form-select" required>
+                            <option value="">Seleccionar tarjeta</option>
+                            @foreach (var group in Model.CreditCardGroups)
+                            {
+                                <option value="@group.AccountID">@group.Name (@group.Currencies)</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label for="ccStatementFile" class="form-label">Archivo del banco</label>
+                        <input id="ccStatementFile" name="file" class="form-control" type="file"
+                               accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary align-self-end" id="ccStatementSubmit">
+                        <i class="fas fa-code-compare me-1"></i>Comparar
+                    </button>
+                </form>
+                <div id="ccStatementApplyBar" class="cc-reconcile-apply mt-3" hidden>
+                    <div>
+                        <label for="ccStatementCategory" class="form-label mb-1">Categoría para consumos nuevos</label>
+                        <select id="ccStatementCategory" class="form-select form-select-sm">
+                            <option value="">Seleccionar categoría</option>
+                            @foreach (var category in Model.Categories.Where(x => x.Type == "Gasto"))
+                            {
+                                <option value="@category.ID">@category.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="cc-reconcile-selection"><strong id="ccStatementSelectedCount">0</strong><span>seleccionados</span></div>
+                    <button type="button" class="btn btn-success btn-sm" id="ccStatementApply" disabled>
+                        <i class="fa-solid fa-check-double me-1"></i>Aplicar seleccionados
+                    </button>
+                </div>
+                <div id="ccStatementResult" class="mt-4" hidden></div>
+            </div>
+        </div>
+    </div>
 </div>
 
 @section Scripts {

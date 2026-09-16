@@ -17,7 +17,9 @@
             form: $container.data('url-form'),
             totals: $container.data('url-totals'),
             formMultiple: $container.data('url-multiple-form'),
-            categoryBreakdown: $container.data('url-category-breakdown')
+            categoryBreakdown: $container.data('url-category-breakdown'),
+            compareStatement: $container.data('url-compare-statement'),
+            applyStatement: $container.data('url-apply-statement')
         },
         selectors: {
             tableContainer: '#cc-rows-container',
@@ -899,5 +901,204 @@
         _origRecargar();
         fetchCategoryBreakdown();
     };
+
+    // =========================================================
+    // 6. CONCILIACIÓN CON EXCEL DEL BANCO
+    // =========================================================
+    const statementModalElement = document.getElementById('ccStatementModal');
+    const statementModal = statementModalElement ? bootstrap.Modal.getOrCreateInstance(statementModalElement) : null;
+    let currentStatementData = null;
+
+    function escapeHtml(value) {
+        return $('<div>').text(value ?? '').html();
+    }
+
+    function formatStatementDate(value) {
+        if (!value) return '—';
+        return new Date(value).toLocaleDateString('es-AR', { timeZone: 'UTC' });
+    }
+
+    function renderReconcileRows(items, showSystemDescription, actionType = null, scope = '') {
+        if (!items?.length) {
+            return '<div class="cc-reconcile-empty"><i class="fa-regular fa-circle-check"></i><span>Sin registros en este estado.</span></div>';
+        }
+
+        return `<div class="table-responsive"><table class="table table-sm align-middle cc-reconcile-table mb-0">
+            <thead><tr>${actionType ? '<th>Acción</th>' : ''}<th>Fecha</th><th>Consumo del banco</th>${showSystemDescription ? '<th>Registro del sistema</th>' : ''}<th>Cuenta</th><th>Cuota</th><th>Importe</th><th>Estado</th></tr></thead>
+            <tbody>${items.map((item, index) => {
+                const installment = item.actualInstallment
+                    ? `${item.actualInstallment}/${item.installments}` : '—';
+                const pending = item.isPending
+                    ? '<span class="badge text-bg-warning">Pendiente</span>' : '<span class="text-body-secondary">Confirmado</span>';
+                const systemInstallment = item.systemActualInstallment
+                    ? `${item.systemActualInstallment}/${item.systemInstallments}` : '—';
+                const confidenceTone = item.matchConfidence === 'Alta' ? 'success'
+                    : item.matchConfidence === 'Media' ? 'warning' : 'secondary';
+                const audit = item.matchScore != null ? `<div class="cc-reconcile-audit mt-1">
+                    <span class="badge text-bg-${confidenceTone}">${item.matchScore}% · ${escapeHtml(item.matchConfidence)}</span>
+                    <small>${(item.matchReasons || []).map(escapeHtml).join(' · ')}</small>
+                </div>` : '';
+                const systemDetail = showSystemDescription ? `<div class="fw-semibold">${escapeHtml(item.systemDescription || 'Sin coincidencia')}</div>
+                    ${item.systemDate ? `<small class="text-body-secondary">${formatStatementDate(item.systemDate)} · ${formatAmount(item.systemAmount, item.currency)} · cuota ${systemInstallment}</small>` : ''}${audit}` : '';
+                return `<tr>
+                    ${actionType ? `<td><select class="form-select form-select-sm cc-reconcile-action" data-scope="${scope}" data-index="${index}">
+                        <option value="Ignore">Ignorar</option>
+                        <option value="${actionType}">${actionType === 'Create' ? 'Agregar' : 'Actualizar'}</option>
+                    </select></td>` : ''}
+                    <td class="text-nowrap">${formatStatementDate(item.date)}</td>
+                    <td><div class="fw-semibold">${escapeHtml(item.description)}</div>${item.voucher ? `<small class="text-body-secondary">Comp. ${escapeHtml(item.voucher)}</small>` : ''}</td>
+                    ${showSystemDescription ? `<td>${systemDetail}</td>` : ''}
+                    <td><span class="badge text-bg-light border">${escapeHtml(item.targetAccountName || item.currency)}</span></td>
+                    <td class="text-nowrap">${installment}</td>
+                    <td class="text-nowrap fw-semibold">${formatAmount(item.amount, item.currency)}</td>
+                    <td>${pending}</td>
+                </tr>`;
+            }).join('')}</tbody></table></div>`;
+    }
+
+    function reconcileTab(id, label, icon, items, tone, active = false, showSystemDescription = false, actionType = null, scope = '') {
+        return {
+            button: `<button class="nav-link ${active ? 'active' : ''}" id="${id}-tab" data-bs-toggle="tab" data-bs-target="#${id}" type="button" role="tab">
+                <i class="${icon} me-1"></i>${label}<span class="badge ${tone} ms-2">${items.length}</span>
+            </button>`,
+            panel: `<div class="tab-pane fade ${active ? 'show active' : ''}" id="${id}" role="tabpanel" aria-labelledby="${id}-tab">
+                ${renderReconcileRows(items, showSystemDescription, actionType, scope)}
+            </div>`
+        };
+    }
+
+    function renderStatementResult(data) {
+        const tabs = [
+            reconcileTab('ccReconMatched', 'Coinciden', 'fa-solid fa-check', data.matched, 'text-bg-success', true, true),
+            reconcileTab('ccReconReview', 'Revisar', 'fa-solid fa-triangle-exclamation', data.review, 'text-bg-warning', false, true, 'Update', 'review'),
+            reconcileTab('ccReconBank', 'Sólo banco', 'fa-solid fa-building-columns', data.bankOnly, 'text-bg-danger', false, false, 'Create', 'bankOnly'),
+            reconcileTab('ccReconSystem', 'Sólo sistema', 'fa-solid fa-database', data.systemOnly, 'text-bg-secondary')
+        ];
+        const meta = [
+            data.closingDate ? `Cierre ${formatStatementDate(data.closingDate)}` : null,
+            data.dueDate ? `Vence ${formatStatementDate(data.dueDate)}` : null
+        ].filter(Boolean).join(' · ');
+
+        $('#ccStatementResult').html(`
+            <div class="cc-reconcile-summary">
+                <div class="cc-reconcile-heading">
+                    <div><h6 class="mb-1">${escapeHtml(data.accountName)}</h6><small class="text-body-secondary">${escapeHtml(meta || data.cardReference || '')}</small></div>
+                    <span class="badge text-bg-light border">ARS + USD</span>
+                </div>
+                <div class="cc-reconcile-metrics">
+                    <div><span>Banco</span><strong>${data.bankCount} consumos</strong><small>${fmtARS.format(data.bankTotalArs)} · ${fmtUSD.format(data.bankTotalUsd)}</small></div>
+                    <div><span>Sistema</span><strong>${data.systemCount} consumos</strong><small>${fmtARS.format(data.systemTotalArs)} · ${fmtUSD.format(data.systemTotalUsd)}</small></div>
+                    <div><span>Conciliados</span><strong class="text-success">${data.matched.length}</strong><small>Coincidencia de confianza alta</small></div>
+                    <div><span>Con diferencias</span><strong class="text-warning">${data.review.length + data.bankOnly.length + data.systemOnly.length}</strong><small>Requieren revisión manual</small></div>
+                </div>
+            </div>
+            <nav class="cc-reconcile-tabs"><div class="nav nav-tabs" role="tablist">${tabs.map(x => x.button).join('')}</div></nav>
+            <div class="tab-content cc-reconcile-content">${tabs.map(x => x.panel).join('')}</div>
+        `).prop('hidden', false);
+        currentStatementData = data;
+        $('#ccStatementApplyBar').prop('hidden', data.review.length + data.bankOnly.length === 0);
+        updateStatementSelection();
+    }
+
+    function updateStatementSelection() {
+        const count = $('.cc-reconcile-action').filter(function () { return this.value !== 'Ignore'; }).length;
+        $('#ccStatementSelectedCount').text(count);
+        $('#ccStatementApply').prop('disabled', count === 0);
+    }
+
+    $(document).on('change', '.cc-reconcile-action', updateStatementSelection);
+
+    $('#btnCompareStatement').on('click', function () {
+        $('#ccStatementResult').prop('hidden', true).empty();
+        $('#ccStatementApplyBar').prop('hidden', true);
+        currentStatementData = null;
+        $('#ccStatementForm')[0]?.reset();
+        statementModal?.show();
+    });
+
+    $('#ccStatementForm').on('submit', async function (event) {
+        event.preventDefault();
+        const button = document.getElementById('ccStatementSubmit');
+        const formData = new FormData(this);
+        if (!formData.get('accountID') || !formData.get('file')?.name) return;
+
+        button.disabled = true;
+        button.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Comparando';
+        try {
+            const response = await fetch(config.urls.compareStatement, {
+                method: 'POST',
+                headers: { 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() },
+                body: formData
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || 'No se pudo comparar el archivo.');
+            renderStatementResult(result.data);
+        } catch (error) {
+            Swal.fire('No se pudo conciliar', error.message || 'Revisá el archivo seleccionado.', 'error');
+        } finally {
+            button.disabled = false;
+            button.innerHTML = '<i class="fas fa-code-compare me-1"></i>Comparar';
+        }
+    });
+
+    $('#ccStatementApply').on('click', async function () {
+        if (!currentStatementData) return;
+        const categoryID = parseInt($('#ccStatementCategory').val());
+        const selected = $('.cc-reconcile-action').filter(function () { return this.value !== 'Ignore'; }).map(function () {
+            const scope = $(this).data('scope');
+            const item = currentStatementData[scope][parseInt($(this).data('index'))];
+            return {
+                action: this.value,
+                systemTransactionID: item.systemTransactionID,
+                date: item.date,
+                description: item.description,
+                amount: item.amount,
+                currency: item.currency,
+                actualInstallment: item.actualInstallment,
+                installments: item.installments
+            };
+        }).get();
+        if (!selected.length) return;
+        if (selected.some(x => x.action === 'Create') && !categoryID) {
+            Swal.fire('Falta la categoría', 'Seleccioná una categoría para los consumos que se agregarán.', 'warning');
+            return;
+        }
+
+        const confirmation = await Swal.fire({
+            title: 'Aplicar conciliación',
+            text: `Se procesarán ${selected.length} diferencia(s).`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Aplicar cambios',
+            cancelButtonText: 'Cancelar'
+        });
+        if (!confirmation.isConfirmed) return;
+
+        const button = this;
+        button.disabled = true;
+        try {
+            const response = await fetch(config.urls.applyStatement, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val()
+                },
+                body: JSON.stringify({
+                    accountID: parseInt($('#ccStatementAccount').val()),
+                    categoryID: categoryID || 0,
+                    items: selected
+                })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || 'No se pudieron aplicar los cambios.');
+            await Swal.fire({ icon: 'success', title: 'Conciliación aplicada', text: result.message, timer: 2200, showConfirmButton: false });
+            recargarTablaYTotales();
+            $('#ccStatementForm').trigger('submit');
+        } catch (error) {
+            Swal.fire('No se pudo aplicar', error.message || 'Revisá las diferencias seleccionadas.', 'error');
+        } finally {
+            button.disabled = false;
+        }
+    });
 
 })();

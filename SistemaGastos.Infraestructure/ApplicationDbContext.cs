@@ -32,6 +32,19 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             builder.HasIndex(x => new { x.AccountID, x.YearMonth }).IsUnique();
             builder.HasOne(x => x.Account).WithMany().HasForeignKey(x => x.AccountID).OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<Account>(builder =>
+        {
+            builder.Property(x => x.CreditCardGroupName).HasMaxLength(100);
+            builder.Property(x => x.TcDistributionStrategy)
+                .HasDefaultValue(TcDistributionStrategy.Weekdays)
+                .HasSentinel((TcDistributionStrategy)(-1));
+            builder.Property(x => x.CreditCardFinancingAnnualRate)
+                .HasPrecision(7, 3).HasDefaultValue(77.90m).HasSentinel(-1m);
+            builder.Property(x => x.CreditCardFinancingVatRate)
+                .HasPrecision(7, 3).HasDefaultValue(21m).HasSentinel(-1m);
+            builder.Property(x => x.CreditCardStampTaxRate)
+                .HasPrecision(7, 3).HasDefaultValue(1.20m).HasSentinel(-1m);
+        });
         modelBuilder.Entity<ProjectionScheduleOverride>(builder =>
         {
             builder.Property(x => x.SourceType).HasMaxLength(32).IsRequired();
@@ -59,6 +72,13 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
                 table.HasCheckConstraint("CK_FixedExpense_Amount", "[Amount] >= 0");
                 table.HasCheckConstraint("CK_FixedExpense_PaymentDay", "[PaymentDay] >= 1 AND [PaymentDay] <= 31");
             });
+        modelBuilder.Entity<FixedExpense>(builder =>
+        {
+            builder.Property(x => x.FinancedPrincipal).HasPrecision(18, 2);
+            builder.Property(x => x.FinancingInterest).HasPrecision(18, 2);
+            builder.Property(x => x.FinancingVat).HasPrecision(18, 2);
+            builder.Property(x => x.FinancingStampTax).HasPrecision(18, 2);
+        });
     }
 
     public DbSet<Account> Account { get; set; }

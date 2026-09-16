@@ -4,5 +4,6 @@ public enum TcDistributionStrategy
 {
     Daily = 0,
     Weekdays = 1,
-    LumpSumBeforeDueDate = 2
+    LumpSumBeforeDueDate = 2,
+    LumpSumBeforeClosingDate = 3
 }

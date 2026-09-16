@@ -15,6 +15,14 @@
     const fmtCompact = new Intl.NumberFormat('es-AR', {
         style: 'currency', currency: 'ARS', notation: 'compact', maximumFractionDigits: 1
     });
+    const fmtArs = new Intl.NumberFormat('es-AR', {
+        style: 'currency', currency: 'ARS', minimumFractionDigits: 2
+    });
+    const todayLocalIso = () => {
+        const now = new Date();
+        const offset = now.getTimezoneOffset() * 60000;
+        return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+    };
 
     const sourceLabels = {
         Planificado:   'Movimiento planificado',
@@ -99,6 +107,18 @@
                 : (sourceLabels[item.sourceType] || item.sourceType);
             const scenarioMode = item.tcProjectionMode || 'Total';
             const distributionStrategy = String(item.tcDistributionStrategy || 'Weekdays');
+            const hasFinancing = Number(item.tcFinancedPrincipal || 0) > 0
+                || Number(item.tcFinancingInterest || 0) > 0 || item.tcAccruedInterest != null;
+            const financingBreakdown = hasFinancing ? `
+                <div class="cf-tc-financing mt-2" aria-label="Desglose estimado de financiación">
+                  <div class="d-flex justify-content-between"><span>Saldo anterior impago</span><strong>${fmtArs.format(item.tcFinancedPrincipal || 0)}</strong></div>
+                  ${Number(item.tcPaidAmount || 0) > 0 ? `<div class="d-flex justify-content-between"><span>Pagos parciales aplicados</span><strong class="text-success">- ${fmtArs.format(item.tcPaidAmount)}</strong></div>` : ''}
+                  <div class="d-flex justify-content-between"><span>Interés incorporado al resumen</span><strong>${fmtArs.format(item.tcFinancingInterest || 0)}</strong></div>
+                  ${item.tcAccruedInterest != null ? `<div class="d-flex justify-content-between"><span>Interés devengado del saldo actual</span><strong>${fmtArs.format(item.tcAccruedInterest)}</strong></div>` : ''}
+                  <div class="d-flex justify-content-between"><span>IVA sobre interés</span><strong>${fmtArs.format(item.tcFinancingVat || 0)}</strong></div>
+                  <div class="d-flex justify-content-between"><span>Sellos estimados</span><strong>${fmtArs.format(item.tcFinancingStampTax || 0)}</strong></div>
+                  <small>Estimación hasta el cierre; el importe definitivo lo determina el banco.</small>
+                </div>` : '';
             const scenarioControls = item.tcAccountId ? `
                 <div class="cf-tc-scenario mt-2" data-tc-id="${item.tcAccountId}">
                   <div class="small fw-semibold mb-1">Importe a pagar</div>
@@ -116,7 +136,9 @@
                     <option value="0" ${distributionStrategy === 'Daily' ? 'selected' : ''}>Todos los días restantes</option>
                     <option value="1" ${distributionStrategy === 'Weekdays' ? 'selected' : ''}>Solo lunes a viernes</option>
                     <option value="2" ${distributionStrategy === 'LumpSumBeforeDueDate' ? 'selected' : ''}>Pago único antes del vencimiento</option>
+                    <option value="3" ${distributionStrategy === 'LumpSumBeforeClosingDate' ? 'selected' : ''}>Pago único antes del cierre</option>
                   </select>
+                  ${financingBreakdown}
                 </div>` : '';
 
             let actions = '';
@@ -149,7 +171,7 @@
                 </div>`;
             } else if (item.sourceType === 'GastoFijo' && item.sourceId && item.tcAccountId) {
                 // GastoFijo TC: tres botones de pago
-                const minBtn = item.tcMinimumAmount > 0
+                const minBtn = item.tcMinimumAmount > 0 && !item.tcIsRemainingBalance
                     ? `<button class="btn btn-xs btn-outline-warning cf-panel-tc-pay"
                                data-tc-id="${item.tcAccountId}" data-amount="${item.tcMinimumAmount}" data-label="Pagar mínimo">
                            <i class="fas fa-minus-circle me-1"></i>Mínimo
@@ -188,11 +210,16 @@
                             title="Registrar cobro">
                         <i class="fas fa-check me-1"></i>Cobrar
                     </button>
+                    <button class="btn btn-xs btn-outline-danger cf-panel-delete-fi"
+                            data-id="${item.sourceId}" title="Eliminar este registro">
+                        <i class="fas fa-trash"></i>
+                    </button>
                 </div>`;
             } else if (item.sourceType === 'TarjetaCredito' && item.tcAccountId) {
                 const isCompletionPayment = item.description.startsWith('Completar TC');
                 if (isCompletionPayment) {
                     actions = `
+                    ${scenarioControls}
                     <div class="cf-panel-item-actions d-flex gap-1 mt-2 flex-wrap">
                         <button class="btn btn-xs btn-outline-success cf-panel-tc-pay"
                                 data-tc-id="${item.tcAccountId}"
@@ -207,7 +234,7 @@
                         </button>
                     </div>`;
                 } else {
-                const minBtn = item.tcMinimumAmount > 0
+                const minBtn = item.tcMinimumAmount > 0 && !item.tcIsRemainingBalance
                     ? `<button class="btn btn-xs btn-outline-warning cf-panel-tc-pay"
                                data-tc-id="${item.tcAccountId}"
                                data-amount="${item.tcMinimumAmount}"
@@ -274,6 +301,14 @@
         const id = $(this).data('id');
         closePanel();
         if (window.eliminarTmpTransaction) window.eliminarTmpTransaction([id]);
+    });
+
+    // Elimina sólo el ingreso fijo/snapshot mensual seleccionado (por ejemplo,
+    // una "Cuenta de ..." amarilla), no la persona ni sus consumos de origen.
+    $(document).on('click', '.cf-panel-delete-fi', function () {
+        const id = parseInt($(this).data('id'));
+        closePanel();
+        if (window.deleteIncome) window.deleteIncome(id);
     });
 
     // Editar monto del día (override distribución)
@@ -626,7 +661,7 @@
         const amount = parseFloat($(this).data('amount'));
         const label  = $(this).data('label') || 'Pago';
         const fixedExpenseId = parseInt($(this).data('fixed-expense-id')) || null;
-        const paymentDate = currentPanelDate?.date || new Date().toISOString().slice(0, 10);
+        const paymentDate = currentPanelDate?.date || todayLocalIso();
         closePanel();
         await openTcPayModal(tcId, amount, label, false, fixedExpenseId, paymentDate);
     });
@@ -636,7 +671,7 @@
         const tcId     = parseInt($(this).data('tc-id'));
         const suggested = parseFloat($(this).data('suggested')) || 0;
         const fixedExpenseId = parseInt($(this).data('fixed-expense-id')) || null;
-        const paymentDate = currentPanelDate?.date || new Date().toISOString().slice(0, 10);
+        const paymentDate = currentPanelDate?.date || todayLocalIso();
         closePanel();
         await openTcPayModal(tcId, suggested, 'Pagar otro monto', true, fixedExpenseId, paymentDate);
     });
@@ -656,8 +691,13 @@
 
         const fmt = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' });
         const accountOptions = accounts.map(a => `<option value="${a.id}">${a.name} (${a.currency})</option>`).join('');
-        const defaultPaymentDate = paymentDate || new Date().toISOString().slice(0, 10);
-        const maxPaymentDate = new Date().toISOString().slice(0, 10);
+        const maxPaymentDate = todayLocalIso();
+        // Los vencimientos proyectados suelen estar en un mes futuro, pero el pago
+        // que se registra es real y no puede llevar una fecha posterior a hoy.
+        const requestedPaymentDate = paymentDate || maxPaymentDate;
+        const defaultPaymentDate = requestedPaymentDate > maxPaymentDate
+            ? maxPaymentDate
+            : requestedPaymentDate;
         const amountInput = editable
             ? `<input id="cf-tc-amount" type="number" step="0.01" min="0.01"
                       class="form-control text-end fw-bold" value="${amount.toFixed(2)}" />`
@@ -689,6 +729,10 @@
                 const paymentDate = document.getElementById('cf-tc-payment-date').value;
                 if (!paymentDate) {
                     Swal.showValidationMessage('Seleccioná la fecha real del pago.');
+                    return false;
+                }
+                if (paymentDate > maxPaymentDate) {
+                    Swal.showValidationMessage('La fecha del pago no puede ser futura.');
                     return false;
                 }
                 return {
