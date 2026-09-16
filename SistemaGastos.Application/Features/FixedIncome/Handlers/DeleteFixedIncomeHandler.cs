@@ -15,6 +15,23 @@ public class DeleteFixedIncomeHandler(IApplicationDbContext context)
 
         if (income is null) return false;
 
+        var scheduleOverrides = await context.ProjectionScheduleOverride
+            .Where(o => o.UserID == request.UserID
+                     && o.SourceType == "IngresoFijo"
+                     && o.SourceID == income.ID)
+            .ToListAsync(cancellationToken);
+        context.ProjectionScheduleOverride.RemoveRange(scheduleOverrides);
+
+        // Los cobros de persona son snapshots de un único mes. Se conservan
+        // inactivos como marca de supresión para que la sincronización del cierre
+        // no vuelva a crearlos al reiniciar la aplicación.
+        if (income.PersonID.HasValue && !string.IsNullOrEmpty(income.CollectionYearMonth))
+        {
+            income.Active = false;
+            await context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
         // Nullificar FK en Transaction antes de eliminar (NO ACTION en la constraint
         // impide cascade automático para evitar ciclos con Account/Category Cascade)
         var linkedTransactions = await context.Transaction

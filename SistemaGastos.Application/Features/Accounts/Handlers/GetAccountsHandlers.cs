@@ -24,15 +24,7 @@ public class GetAccountsHandlers(IApplicationDbContext context, IMapper mapper, 
             .ProjectTo<AccountDto>(mapper.ConfigurationProvider)
             .ToListAsync(cancellationToken);
 
-        var cardTotals = await context.CreditCardTransaction
-            .Where(t => t.Account.UserID == user.UserId)
-            .GroupBy(t => t.AccountID)
-            .Select(g => new { AccountID = g.Key, Total = g.Sum(t => t.Amount) })
-            .ToDictionaryAsync(x => x.AccountID, x => x.Total, cancellationToken);
-
-        return accounts.Select(a => a.Type == Domain.Enums.AccountType.TarjetaCredito
-            ? a with { Balance = -(cardTotals.GetValueOrDefault(a.ID)) }
-            : a).ToList();
+        return accounts;
     }
 
     // 2. Obtener UNA cuenta por ID (para editar)
@@ -57,18 +49,9 @@ public class GetAccountsHandlers(IApplicationDbContext context, IMapper mapper, 
                 .Where(a => a.Login.ID == user.UserId)
                 .ToListAsync(cancellationToken);
 
-            var cardTotals = await context.CreditCardTransaction
-                .Where(t => t.Account.UserID == user.UserId)
-                .GroupBy(t => t.AccountID)
-                .Select(g => new { AccountID = g.Key, Total = g.Sum(t => t.Amount) })
-                .ToDictionaryAsync(x => x.AccountID, x => x.Total, cancellationToken);
-
             return accountTotals
                 .GroupBy(a => a.Currency)
-                .Select(g => new AccountTotalDto(g.Key, g.Sum(a =>
-                    a.Type == Domain.Enums.AccountType.TarjetaCredito
-                        ? -cardTotals.GetValueOrDefault(a.ID)
-                        : a.Balance)))
+                .Select(g => new AccountTotalDto(g.Key, g.Sum(a => a.Balance)))
                 .ToList();
         }
     }

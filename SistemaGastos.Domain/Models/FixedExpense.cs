@@ -35,6 +35,19 @@ namespace SistemaGastos.Domain.Models
         public int? CreditCardAccountID { get; set; }
         /// <summary>Para registros auto-generados de TC: mes al que aplica (YYYY-MM). Null = gasto recurrente normal.</summary>
         public string? PaymentYearMonth { get; set; }
+        public DateTime? StatementDueDate { get; set; }
+        public DateTime? FinancingClosingDate { get; set; }
+
+        /// <summary>Fecha en que el saldo pendiente fue trasladado al resumen siguiente.</summary>
+        public DateTime? RolledOverDate { get; set; }
+        /// <summary>Capital impago incorporado desde el resumen anterior.</summary>
+        public decimal FinancedPrincipal { get; set; }
+        /// <summary>Interes estimado por financiar el saldo anterior.</summary>
+        public decimal FinancingInterest { get; set; }
+        /// <summary>IVA estimado aplicado al interes de financiacion.</summary>
+        public decimal FinancingVat { get; set; }
+        /// <summary>Impuesto de sellos estimado asociado a la financiacion.</summary>
+        public decimal FinancingStampTax { get; set; }
 
         public virtual Login User { get; set; } = null!;
         public virtual Account Account { get; set; } = null!;

@@ -66,6 +66,11 @@
             </div>
         </div>
         <div class="row mt-2">
+            <div class="col-12 mb-2">
+                <label asp-for="CreditCardGroupName" class="form-label fw-bold small">Tarjeta / resumen asociado</label>
+                <input asp-for="CreditCardGroupName" class="form-control" maxlength="100" placeholder="Ej: VISA 4788" />
+                <small class="text-muted" style="font-size: 0.7em;">Usá exactamente el mismo nombre en las cuentas ARS y USD de la misma tarjeta.</small>
+            </div>
             <div class="col-12">
                 <label for="DueMonthOffset" class="form-label fw-bold small">El vencimiento cae en...</label>
                 <select id="DueMonthOffset" name="DueMonthOffset" class="form-select">
@@ -89,13 +94,46 @@
             </div>
         </div>
         <div class="row mt-3">
-            <div class="col-12">
-                <label class="form-label fw-bold small">Proyección en cashflow</label>
+            <div class="col-md-6">
+                <label class="form-label fw-bold small">Importe predeterminado</label>
                 <select asp-for="TcProjectionMode" class="form-select" id="TcProjectionMode">
                     <option value="0">Total (saldo completo de la tarjeta)</option>
                     <option value="1">Mínimo (calculado por % o manual)</option>
+                    <option value="2">Personalizado por mes en Proyección</option>
                 </select>
-                <small class="text-muted" style="font-size: 0.7em;">Qué monto se proyecta en el calendario para esta TC.</small>
+                <small class="text-muted" style="font-size: 0.7em;">Proyección permite cambiarlo solo para un mes.</small>
+            </div>
+            <div class="col-md-6 mt-2 mt-md-0">
+                <label asp-for="TcDistributionStrategy" class="form-label fw-bold small">Distribución predeterminada</label>
+                <select asp-for="TcDistributionStrategy" class="form-select">
+                    <option value="0">Todos los días restantes</option>
+                    <option value="1">Solo lunes a viernes</option>
+                    <option value="2">Pago único antes del vencimiento</option>
+                    <option value="3">Pago único antes del cierre</option>
+                </select>
+            </div>
+        </div>
+        <div class="border-top mt-3 pt-3">
+            <div class="d-flex align-items-start gap-2 mb-2">
+                <i class="fa-solid fa-chart-line text-primary mt-1"></i>
+                <div>
+                    <div class="fw-bold small">Financiación de saldo impago</div>
+                    <div class="text-muted small">Se usa para estimar el próximo resumen. No reemplaza la liquidación del banco.</div>
+                </div>
+            </div>
+            <div class="row g-2">
+                <div class="col-md-4">
+                    <label asp-for="CreditCardFinancingAnnualRate" class="form-label small">TNA (%)</label>
+                    <input asp-for="CreditCardFinancingAnnualRate" type="number" step="0.001" min="0" max="500" class="form-control" />
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="CreditCardFinancingVatRate" class="form-label small">IVA sobre interés (%)</label>
+                    <input asp-for="CreditCardFinancingVatRate" type="number" step="0.01" min="0" max="100" class="form-control" />
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="CreditCardStampTaxRate" class="form-label small">Sellos estimado (%)</label>
+                    <input asp-for="CreditCardStampTaxRate" type="number" step="0.01" min="0" max="100" class="form-control" />
+                </div>
             </div>
         </div>
     </div>
