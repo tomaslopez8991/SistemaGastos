@@ -31,6 +31,10 @@ namespace SistemaGastos.Domain.Models
         /// <summary>Meses entre el cierre del resumen y su vencimiento (0 = mismo mes, 1 = mes siguiente, etc). Default: 1.</summary>
         public int? DueMonthOffset { get; set; }
 
+        /// <summary>Identificador comun para vincular las cuentas ARS y USD del mismo resumen.</summary>
+        [MaxLength(100)]
+        public string? CreditCardGroupName { get; set; }
+
         /// <summary>Porcentaje del saldo usado para calcular el pago mínimo sugerido (ej. 15 = 15%).</summary>
         public decimal? MinimumPaymentPercentage { get; set; }
 
@@ -47,6 +51,18 @@ namespace SistemaGastos.Domain.Models
 
         /// <summary>Monto personalizado a proyectar cuando TcProjectionMode = Personalizado.</summary>
         public decimal? TcCustomPaymentAmount { get; set; }
+
+        /// <summary>Estrategia predeterminada para distribuir el saldo pendiente en la proyeccion.</summary>
+        public TcDistributionStrategy TcDistributionStrategy { get; set; } = TcDistributionStrategy.Weekdays;
+
+        /// <summary>TNA de financiacion expresada como porcentaje (por ejemplo, 77.90).</summary>
+        public decimal CreditCardFinancingAnnualRate { get; set; } = 77.90m;
+
+        /// <summary>IVA aplicado sobre los intereses de financiacion.</summary>
+        public decimal CreditCardFinancingVatRate { get; set; } = 21m;
+
+        /// <summary>Impuesto de sellos estimado sobre cargos del resumen.</summary>
+        public decimal CreditCardStampTaxRate { get; set; } = 1.20m;
 
         /// <summary>Monto efectivo a proyectar según el modo configurado.</summary>
         public decimal EffectiveTcProjection =>

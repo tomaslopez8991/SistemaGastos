@@ -71,9 +71,11 @@ public static class PersonCreditCardBalanceHelper
         if (installments <= 1)
             return normalizedTargetMonth == firstDueMonth;
 
-        // ActualInstallment represents the installment currently shown by the
-        // card module, not the installment that existed on the purchase date.
-        var currentMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        // ActualInstallment representa la cuota del próximo resumen que muestra
+        // hoy el módulo de tarjeta. Ese resumen vence según DueMonthOffset; anclar
+        // al mes calendario adelantaba la cuota y hacía desaparecer la última.
+        var currentMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1)
+            .AddMonths(transaction.Account.DueMonthOffset ?? 1);
         var installmentInTargetMonth = (transaction.ActualInstallment ?? 1)
             + MonthDiff(currentMonth, normalizedTargetMonth);
 

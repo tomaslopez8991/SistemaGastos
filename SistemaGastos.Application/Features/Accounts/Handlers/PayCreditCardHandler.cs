@@ -36,16 +36,17 @@ public class PayCreditCardHandler(IApplicationDbContext context, IDolarService d
                 cancellationToken)
             ?? throw new InvalidOperationException("Cuenta de origen no encontrada.");
 
-        var defaultCategoryId = await context.Category
-            .Where(c => c.Type != "Ingreso"
-                     && (c.Name == "Tarjeta de crédito" || c.Name == "Tarjeta de credito"))
+        var tcFixedExpense = await FindCreditCardExpenseAsync(request, cancellationToken);
+        var defaultCategoryId = tcFixedExpense?.CategoryID ?? await context.Category
+            .Where(c => c.Type != "Ingreso")
+            .OrderByDescending(c => c.Name == "Tarjeta de crédito" || c.Name == "Tarjeta de credito")
+            .ThenBy(c => c.ID)
             .Select(c => c.ID)
             .FirstOrDefaultAsync(cancellationToken);
 
         if (defaultCategoryId == 0)
-            throw new InvalidOperationException("No existe una categoría de gasto para registrar el pago de la tarjeta.");
+            throw new InvalidOperationException("Creá al menos una categoría de gasto antes de registrar el pago de la tarjeta.");
 
-        var tcFixedExpense = await FindCreditCardExpenseAsync(request, cancellationToken);
         decimal dolarRate = 1m;
         decimal paymentInExpenseCurrency = request.Amount;
         decimal remainingAmountArs = tcFixedExpense?.Amount ?? request.Amount;
@@ -97,13 +98,6 @@ public class PayCreditCardHandler(IApplicationDbContext context, IDolarService d
             {
                 if (!tcFixedExpense.Name.StartsWith("Saldo restante", StringComparison.OrdinalIgnoreCase))
                     tcFixedExpense.Name = $"Saldo restante - {tcFixedExpense.Name}";
-
-                var paymentMonthKey = $"{request.PaymentDate.Year}-{request.PaymentDate.Month:D2}";
-                if (tcFixedExpense.PaymentYearMonth == paymentMonthKey)
-                {
-                    var daysInMonth = DateTime.DaysInMonth(request.PaymentDate.Year, request.PaymentDate.Month);
-                    tcFixedExpense.PaymentDay = Math.Min(request.PaymentDate.Day + 1, daysInMonth);
-                }
 
                 var remainingArs = tcFixedExpense.Currency == "USD"
                     ? Math.Round(tcFixedExpense.Amount * dolarRate, 2)

@@ -29,34 +29,16 @@ public class GetDailyBalancesHandler(
         // EF Core DbContext no es thread-safe: las queries de DB van secuenciales.
         var dolarTask = dolarService.GetDolarBolsaAsync();
 
-        // Opción A: avanzar GastoFijo TC con PaymentDay anterior a hoy al día actual.
-        // Esto implementa el rolling automático: si ayer no se pagó, el ítem aparece hoy.
-        var todayForRoll = DateTime.Today;
-        if (request.Year == todayForRoll.Year && request.Month == todayForRoll.Month)
-        {
-            var monthKey = $"{todayForRoll.Year}-{todayForRoll.Month:D2}";
-            var staleFeList = await context.FixedExpense
-                .Where(f => f.UserID == request.UserID
-                         && f.CreditCardAccountID != null
-                         && f.PaymentYearMonth == monthKey
-                         && f.PaymentDay < todayForRoll.Day
-                         && f.Amount > 0
-                         && f.Active)
-                .ToListAsync(cancellationToken);
-
-            if (staleFeList.Count > 0)
-            {
-                foreach (var fe in staleFeList)
-                    fe.PaymentDay = todayForRoll.Day;
-                await context.SaveChangesAsync(cancellationToken);
-            }
-        }
-
         var accounts = await context.Account
             .Where(a => a.UserID == request.UserID)
             .ToListAsync(cancellationToken);
 
         var tcScenarios = await context.CreditCardProjectionScenario
+            .AsNoTracking()
+            .Where(x => x.UserID == request.UserID)
+            .ToListAsync(cancellationToken);
+
+        var scheduleOverrides = await context.ProjectionScheduleOverride
             .AsNoTracking()
             .Where(x => x.UserID == request.UserID)
             .ToListAsync(cancellationToken);
@@ -73,11 +55,9 @@ public class GetDailyBalancesHandler(
             .Where(t => t.Account.UserID == request.UserID)
             .ToListAsync(cancellationToken);
 
+        // Misma fuente que GetCreditCardTotalsHandler: los consumos vigentes del módulo TC.
         var currentCardTotals = cardTransactions
             .GroupBy(t => t.AccountID)
-            .ToDictionary(g => g.Key, g => g.Sum(t => t.Amount));
-        var currentCardTotalsByCurrency = cardTransactions
-            .GroupBy(t => t.Account.Currency)
             .ToDictionary(g => g.Key, g => g.Sum(t => t.Amount));
 
         var allFixedExpenses = await context.FixedExpense
@@ -85,6 +65,16 @@ public class GetDailyBalancesHandler(
             .Include(f => f.Category)
             .Include(f => f.Person)
             .Where(f => f.UserID == request.UserID && f.Active)
+            .ToListAsync(cancellationToken);
+
+        var creditCardExpenseIds = allFixedExpenses
+            .Where(f => f.CreditCardAccountID.HasValue)
+            .Select(f => f.ID)
+            .ToList();
+        var creditCardStatementPayments = await context.Transaction
+            .AsNoTracking()
+            .Where(t => t.FixedExpenseID.HasValue && creditCardExpenseIds.Contains(t.FixedExpenseID.Value))
+            .Select(t => new { FixedExpenseID = t.FixedExpenseID!.Value, t.Date, t.Amount })
             .ToListAsync(cancellationToken);
 
         // Cuentas TC que ya tienen un registro de pago generado para un mes específico.
@@ -139,9 +129,27 @@ public class GetDailyBalancesHandler(
         var projectedInterestBalances = interestSettings.ToDictionary(
             s => s.AccountID,
             s => accounts.FirstOrDefault(a => a.ID == s.AccountID)?.Balance ?? 0m);
-        var projectedInterestDue = new Dictionary<(int AccountID, int Year, int Month), decimal>();
+        var projectedInterestDue = new Dictionary<(int AccountID, int Year, int Month),
+            (decimal Interest, decimal Vat, decimal StampTax)>();
 
         var ccAccounts = accounts.Where(a => a.Type == AccountType.TarjetaCredito).ToList();
+        var accruedByStatement = allFixedExpenses
+            .Where(f => f.CreditCardAccountID.HasValue && f.PaymentYearMonth != null && f.Currency == "ARS")
+            .GroupBy(f => (AccountID: f.CreditCardAccountID!.Value, Month: f.PaymentYearMonth!))
+            .ToDictionary(g => g.Key, g => g.Sum(statement =>
+            {
+                var account = ccAccounts.FirstOrDefault(a => a.ID == statement.CreditCardAccountID);
+                // Mientras el resumen siga pendiente, el interés devengado llega
+                // hasta hoy. Las fechas antiguas podían guardar un cierre anterior
+                // al vencimiento y forzar incorrectamente interés cero.
+                var throughDate = fechaActual.Date;
+                return CreditCardFinancingCalculator.Calculate(statement, throughDate,
+                    account?.CreditCardFinancingAnnualRate ?? 0m,
+                    creditCardStatementPayments.Where(p => p.FixedExpenseID == statement.ID)
+                        .Select(p => (p.Date, p.Amount))).Interest;
+            }));
+        decimal? GetAccruedInterest(int accountId, string monthKey) =>
+            accruedByStatement.TryGetValue((accountId, monthKey), out var interest) ? interest : null;
 
         // ====================================================================
         // 2. TRANSACCIONES ATRIBUIDAS A PERSONAS (depende de personsWithCollection)
@@ -224,11 +232,27 @@ public class GetDailyBalancesHandler(
             var monthKey = $"{m.Year}-{m.Month:D2}";
             var itemsByDay = new Dictionary<int, List<DailyBalanceItemDto>>();
 
-            void AddItem(int day, string description, decimal amount, bool isIncome, string sourceType, long? sourceId = null, bool isDistributed = false, int? tcAccountId = null, decimal? tcMinimumAmount = null, decimal? tcTotalAmount = null, bool isAutomaticPersonCollection = false, TcProjectionMode? tcProjectionMode = null, decimal? tcCustomAmount = null)
+            void AddItem(int day, string description, decimal amount, bool isIncome, string sourceType, long? sourceId = null, bool isDistributed = false, int? tcAccountId = null, decimal? tcMinimumAmount = null, decimal? tcTotalAmount = null, bool isAutomaticPersonCollection = false, TcProjectionMode? tcProjectionMode = null, decimal? tcCustomAmount = null, TcDistributionStrategy? tcDistributionStrategy = null, decimal? tcFinancedPrincipal = null, decimal? tcFinancingInterest = null, decimal? tcFinancingVat = null, decimal? tcFinancingStampTax = null, decimal? tcPaidAmount = null, bool tcIsRemainingBalance = false)
             {
                 if (amount <= 0) return;
 
                 day = Math.Clamp(day, 1, daysInMonth);
+                var originalDay = day;
+                var scheduleSourceType = tcAccountId.HasValue ? "TarjetaCredito" : sourceType;
+                long? scheduleSourceId = tcAccountId.HasValue ? tcAccountId.Value : sourceId;
+                var canReschedule = !viewingPast && scheduleSourceId.HasValue
+                    && scheduleSourceType is "Planificado" or "GastoFijo" or "IngresoFijo" or "Personas" or "TarjetaCredito";
+                if (canReschedule)
+                {
+                    var dateOverride = scheduleOverrides.FirstOrDefault(x =>
+                        x.YearMonth == monthKey
+                        && x.SourceType == scheduleSourceType
+                        && x.SourceID == scheduleSourceId.Value
+                        && x.OriginalDay == originalDay);
+                    if (dateOverride is not null)
+                        day = Math.Clamp(dateOverride.TargetDay, 1, daysInMonth);
+                }
+
                 if (!itemsByDay.TryGetValue(day, out var list))
                 {
                     list = new List<DailyBalanceItemDto>();
@@ -250,7 +274,21 @@ public class GetDailyBalancesHandler(
                     IsAutomaticPersonCollection = isAutomaticPersonCollection,
                     TcMinimumAmount = tcMinimumAmount,
                     TcProjectionMode = tcProjectionMode?.ToString(),
-                    TcCustomAmount = tcCustomAmount
+                    TcCustomAmount = tcCustomAmount,
+                    TcDistributionStrategy = tcDistributionStrategy?.ToString(),
+                    TcFinancedPrincipal = tcFinancedPrincipal,
+                    TcFinancingInterest = tcFinancingInterest,
+                    TcFinancingVat = tcFinancingVat,
+                    TcFinancingStampTax = tcFinancingStampTax,
+                    TcPaidAmount = tcPaidAmount,
+                    TcAccruedInterest = tcAccountId.HasValue
+                        ? GetAccruedInterest(tcAccountId.Value, monthKey)
+                        : null,
+                    TcIsRemainingBalance = tcIsRemainingBalance,
+                    CanReschedule = canReschedule,
+                    ScheduleSourceType = canReschedule ? scheduleSourceType : null,
+                    ScheduleSourceId = canReschedule ? scheduleSourceId : null,
+                    ScheduleOriginalDay = originalDay
                 });
             }
 
@@ -259,74 +297,101 @@ public class GetDailyBalancesHandler(
                 decimal totalArs,
                 long? fixedExpenseId = null,
                 int? frozenDueDay = null,
-                bool hasPriorPartialPayment = false)
+                bool hasPriorPartialPayment = false,
+                decimal? financedPrincipal = null,
+                decimal? financingInterest = null,
+                decimal? financingVat = null,
+                decimal? financingStampTax = null,
+                int? frozenClosingDay = null)
             {
                 if (totalArs <= 0) return;
 
+                var paidAmountArs = fixedExpenseId.HasValue
+                    ? creditCardStatementPayments
+                        .Where(p => p.FixedExpenseID == fixedExpenseId.Value)
+                        .Sum(p => p.Amount)
+                    : 0m;
+
                 var scenario = tcScenarios.FirstOrDefault(x => x.AccountID == cc.ID && x.YearMonth == monthKey);
-                var mode = scenario?.Mode ?? TcProjectionMode.Total;
+                var mode = scenario?.Mode ?? cc.TcProjectionMode;
+                var distributionStrategy = scenario?.DistributionStrategy ?? cc.TcDistributionStrategy;
                 var minimumArs = cc.EffectiveMinimumPayment.HasValue
                     ? (cc.Currency == "USD" ? cc.EffectiveMinimumPayment.Value * cotizacionDolar : cc.EffectiveMinimumPayment.Value)
                     : totalArs;
                 minimumArs = Math.Min(minimumArs, totalArs);
-                var customArs = scenario?.CustomAmount;
+                var accountCustomArs = cc.TcCustomPaymentAmount.HasValue
+                    ? (cc.Currency == "USD" ? cc.TcCustomPaymentAmount.Value * cotizacionDolar : cc.TcCustomPaymentAmount.Value)
+                    : (decimal?)null;
+                var customArs = scenario?.CustomAmount ?? accountCustomArs;
+                var selectedPaymentArs = mode == TcProjectionMode.Minimo
+                    ? minimumArs
+                    : mode == TcProjectionMode.Personalizado
+                        ? Math.Min(customArs ?? totalArs, totalArs)
+                        : totalArs;
                 // Generated statements keep the due date captured at closing.
                 var dueDay = Math.Clamp(frozenDueDay ?? cc.DueDay ?? FallbackDueDay, 1, daysInMonth);
                 var isCurrentMonth = m.Year == fechaActual.Year && m.Month == fechaActual.Month;
                 var overdueWithoutPayment = isCurrentMonth && fechaActual.Day > dueDay;
-                var closingDay = Math.Clamp(cc.ClosingDay ?? daysInMonth, 1, daysInMonth);
+                var closingDay = Math.Clamp(frozenClosingDay ?? cc.ClosingDay ?? daysInMonth, 1, daysInMonth);
 
-                if (hasPriorPartialPayment || overdueWithoutPayment)
+                if (distributionStrategy is TcDistributionStrategy.LumpSumBeforeDueDate
+                    or TcDistributionStrategy.LumpSumBeforeClosingDate)
                 {
-                    var redistributionStart = isCurrentMonth
-                        ? Math.Max(dueDay, fechaActual.Day)
+                    var referenceDay = distributionStrategy == TcDistributionStrategy.LumpSumBeforeClosingDate
+                        ? closingDay
                         : dueDay;
-                    if (redistributionStart > closingDay) return;
+                    var targetDay = Math.Max(1, referenceDay - 1);
+                    var timingLabel = distributionStrategy == TcDistributionStrategy.LumpSumBeforeClosingDate
+                        ? "antes del cierre"
+                        : "antes del vencimiento";
+                    var paymentLabel = mode == TcProjectionMode.Personalizado
+                        ? $"Pago personalizado TC {timingLabel}"
+                        : mode == TcProjectionMode.Minimo
+                            ? $"Mínimo TC {timingLabel}"
+                            : $"Saldo TC {timingLabel}";
+                    AddItem(targetDay, $"{paymentLabel} - {cc.Name} ({cc.Currency})", selectedPaymentArs, false,
+                        fixedExpenseId.HasValue ? "GastoFijo" : "TarjetaCredito", fixedExpenseId,
+                        tcAccountId: cc.ID, tcMinimumAmount: minimumArs, tcTotalAmount: totalArs,
+                        tcProjectionMode: mode, tcCustomAmount: customArs,
+                        tcDistributionStrategy: distributionStrategy,
+                        tcFinancedPrincipal: financedPrincipal, tcFinancingInterest: financingInterest,
+                        tcFinancingVat: financingVat, tcFinancingStampTax: financingStampTax,
+                        tcPaidAmount: paidAmountArs,
+                        tcIsRemainingBalance: hasPriorPartialPayment);
 
-                    var redistributionWeekendDays = Enumerable.Range(
-                            redistributionStart,
-                            closingDay - redistributionStart + 1)
-                        .Where(day => new DateTime(m.Year, m.Month, day).DayOfWeek
-                            is DayOfWeek.Saturday or DayOfWeek.Sunday)
-                        .ToList();
-                    var redistributed = DistributionHelper.Distribute(
-                        totalArs, redistributionStart, closingDay, redistributionWeekendDays, daysInMonth);
-                    foreach (var (day, amount) in redistributed)
-                        AddItem(day, $"Completar TC - {cc.Name} ({cc.Currency})", amount, false,
-                            "TarjetaCredito", tcAccountId: cc.ID, tcMinimumAmount: minimumArs,
-                            tcTotalAmount: totalArs, tcProjectionMode: mode, tcCustomAmount: customArs);
                     return;
                 }
 
-                var initialPayment = mode == TcProjectionMode.Minimo
-                    ? minimumArs
-                    : mode == TcProjectionMode.Personalizado
-                    ? Math.Min(customArs ?? totalArs, totalArs)
-                    : totalArs;
+                var distributionStart = isCurrentMonth
+                    ? Math.Max(dueDay, fechaActual.Day)
+                    : dueDay;
                 var label = mode == TcProjectionMode.Minimo
                     ? "Mínimo TC"
                     : mode == TcProjectionMode.Personalizado ? "Pago personalizado TC" : "Total TC";
-                AddItem(dueDay, $"{label} - {cc.Name} ({cc.Currency})", initialPayment, false,
-                    fixedExpenseId.HasValue ? "GastoFijo" : "TarjetaCredito", fixedExpenseId,
-                    tcAccountId: cc.ID, tcMinimumAmount: minimumArs, tcTotalAmount: totalArs,
-                    tcProjectionMode: mode, tcCustomAmount: customArs);
-
-                if (mode == TcProjectionMode.Total) return;
-
-                var remaining = totalArs - initialPayment;
-                if (remaining <= 0) return;
-                if (closingDay <= dueDay) return;
-
-                var weekendDays = Enumerable.Range(dueDay + 1, closingDay - dueDay)
-                    .Where(day => new DateTime(m.Year, m.Month, day).DayOfWeek
-                        is DayOfWeek.Saturday or DayOfWeek.Sunday)
-                    .ToList();
+                // Si el vencimiento/cierre ya pasó, la redistribución elegida por
+                // el usuario debe poder ocupar el resto del mes visible.
+                var distributionEnd = isCurrentMonth
+                    && (hasPriorPartialPayment || overdueWithoutPayment || closingDay < distributionStart)
+                        ? daysInMonth
+                        : Math.Max(distributionStart, closingDay);
+                var excludedDays = distributionStrategy == TcDistributionStrategy.Weekdays
+                    ? Enumerable.Range(distributionStart, distributionEnd - distributionStart + 1)
+                        .Where(day => new DateTime(m.Year, m.Month, day).DayOfWeek
+                            is DayOfWeek.Saturday or DayOfWeek.Sunday)
+                        .ToList()
+                    : [];
                 var distributed = DistributionHelper.Distribute(
-                    remaining, dueDay + 1, closingDay, weekendDays, daysInMonth);
+                    selectedPaymentArs, distributionStart, distributionEnd, excludedDays, daysInMonth);
                 foreach (var (day, amount) in distributed)
-                    AddItem(day, $"Completar TC - {cc.Name} ({cc.Currency})", amount, false,
-                        "TarjetaCredito", tcAccountId: cc.ID, tcMinimumAmount: minimumArs,
-                        tcTotalAmount: totalArs, tcProjectionMode: mode, tcCustomAmount: customArs);
+                    AddItem(day, $"{label} - {cc.Name} ({cc.Currency})", amount, false,
+                        fixedExpenseId.HasValue ? "GastoFijo" : "TarjetaCredito", fixedExpenseId,
+                        isDistributed: distributed.Count > 1, tcAccountId: cc.ID, tcMinimumAmount: minimumArs,
+                        tcTotalAmount: totalArs, tcProjectionMode: mode, tcCustomAmount: customArs,
+                        tcDistributionStrategy: distributionStrategy,
+                        tcFinancedPrincipal: financedPrincipal, tcFinancingInterest: financingInterest,
+                        tcFinancingVat: financingVat, tcFinancingStampTax: financingStampTax,
+                        tcPaidAmount: paidAmountArs,
+                        tcIsRemainingBalance: hasPriorPartialPayment);
             }
 
             static Dictionary<string, decimal> ParseDayOverrides(string? json)
@@ -399,24 +464,6 @@ public class GetDailyBalancesHandler(
                     var ccForFe = ccAccounts.FirstOrDefault(a => a.ID == fe.CreditCardAccountID.Value);
                     if (ccForFe != null)
                     {
-                        // El próximo resumen siempre refleja el acumulado vigente del módulo de TC.
-                        // El gasto fijo conserva la fecha de vencimiento, pero no congela el importe.
-                        if (SameMonth(m, startDate.AddMonths(1)))
-                        {
-                            var primaryAccountId = ccAccounts
-                                .Where(a => a.Currency == ccForFe.Currency)
-                                .OrderByDescending(a => currentCardTotals.GetValueOrDefault(a.ID))
-                                .Select(a => a.ID)
-                                .FirstOrDefault();
-                            if (ccForFe.ID != primaryAccountId)
-                                continue;
-
-                            var nativeTotal = currentCardTotalsByCurrency.GetValueOrDefault(ccForFe.Currency);
-                            amountArs = ccForFe.Currency == "USD"
-                                ? nativeTotal * cotizacionDolar
-                                : nativeTotal;
-                        }
-
                         feTcAccountId  = ccForFe.ID;
                         feTcCurrency   = ccForFe.Currency;
                         feTcMinimumAmount = ccForFe.EffectiveMinimumPayment.HasValue
@@ -427,8 +474,13 @@ public class GetDailyBalancesHandler(
                             ccForFe,
                             amountArs,
                             fe.ID,
-                            fe.PaymentDay,
-                            fe.Name.StartsWith("Saldo restante", StringComparison.OrdinalIgnoreCase));
+                            fe.StatementDueDate?.Day ?? fe.PaymentDay,
+                            fe.Name.StartsWith("Saldo restante", StringComparison.OrdinalIgnoreCase),
+                            fe.FinancedPrincipal,
+                            fe.FinancingInterest,
+                            fe.FinancingVat,
+                            fe.FinancingStampTax,
+                            fe.FinancingClosingDate?.Day);
                         continue;
                     }
                 }
@@ -490,66 +542,77 @@ public class GetDailyBalancesHandler(
             }
 
             // ────────────────────────────────────────────────────────────
-            // C. TOTAL TC — mes de vencimiento inmediato de cada cuenta.
-            // Usa el balance actual de la cuenta TC (saldo real acumulado),
-            // que es exactamente lo que el usuario deberá pagar el próximo vencimiento.
-            // ────────────────────────────────────────────────────────────
-            if (!hasCreditCardPayment && m == startDate)
-            {
-                foreach (var cc in ccAccounts)
-                {
-                    var ccDueMonth = startDate.AddMonths(cc.DueMonthOffset ?? 1);
-                    if (!SameMonth(m, ccDueMonth)) continue;
-                    if (closedTcKeys.Contains($"{cc.ID}_{m.Year}-{m.Month:D2}")) continue;
-
-                    decimal balanceArs = cc.Currency == "USD"
-                        ? Math.Abs(cc.Balance) * cotizacionDolar
-                        : Math.Abs(cc.Balance);
-
-                    if (balanceArs <= 0) continue;
-                    var tcLabel = cc.TcProjectionMode == Domain.Enums.TcProjectionMode.Total
-                        ? $"Total TC - {cc.Name} ({cc.Currency})"
-                        : cc.TcProjectionMode == Domain.Enums.TcProjectionMode.Minimo
-                            ? $"Mínimo TC - {cc.Name} ({cc.Currency})"
-                            : $"Pago TC - {cc.Name} ({cc.Currency})";
-                    decimal? minArs = cc.EffectiveMinimumPayment.HasValue
-                        ? (cc.Currency == "USD" ? cc.EffectiveMinimumPayment.Value * cotizacionDolar : cc.EffectiveMinimumPayment.Value)
-                        : null;
-                    decimal totalArs = cc.Currency == "USD" ? Math.Abs(cc.Balance) * cotizacionDolar : Math.Abs(cc.Balance);
-                    AddCreditCardScenario(cc, totalArs);
-                }
-            }
-
-            // ────────────────────────────────────────────────────────────
-            // D. TOTAL TC FUTURO — cuotas y cargos por tarjeta
-            // Solo para meses posteriores al vencimiento inmediato de cada cuenta.
+            // C/D. TOTAL TC — saldo real para el próximo resumen y cuotas para los posteriores.
             // ────────────────────────────────────────────────────────────
             if (!hasCreditCardPayment && m > startDate)
             {
-                var totalesPorCuenta = new Dictionary<int, decimal>();
-
-                foreach (var cardTx in cardTransactions)
+                foreach (var cc in ccAccounts)
                 {
-                    if (cardTx.Account is null) continue;
-                    var cardAccount = cardTx.Account;
+                    if (closedTcKeys.Contains($"{cc.ID}_{m.Year}-{m.Month:D2}")) continue;
 
-                    // Excluir el mes cubierto por Section C para esta cuenta
-                    if (closedTcKeys.Contains($"{cardAccount.ID}_{m.Year}-{m.Month:D2}")) continue;
+                    // El primer mes futuro parte del saldo real de la cuenta TC,
+                    // que ya contempla pagos parciales y consumos vigentes.
+                    var immediateDueMonth = startDate.AddMonths(Math.Max(1, cc.DueMonthOffset ?? 1));
+                    decimal total;
+                    if (SameMonth(m, immediateDueMonth))
+                    {
+                        var pendingStatements = allFixedExpenses.Where(f =>
+                                f.CreditCardAccountID == cc.ID && f.Amount > 0
+                                && !f.RolledOverDate.HasValue
+                                && string.CompareOrdinal(f.PaymentYearMonth, monthKey) < 0)
+                            .ToList();
+                        var nativeTotal = Math.Abs(cc.Balance);
+                        decimal carriedPrincipal = 0m;
+                        decimal financingInterest = 0m;
+                        decimal financingVat = 0m;
+                        decimal financingStampTax = 0m;
+                        if (cc.Currency == "ARS")
+                        {
+                            var closingDate = new DateTime(
+                                m.Year,
+                                m.Month,
+                                Math.Min(cc.ClosingDay ?? DateTime.DaysInMonth(m.Year, m.Month),
+                                    DateTime.DaysInMonth(m.Year, m.Month)));
+                            foreach (var statement in pendingStatements)
+                            {
+                                var calculation = CreditCardFinancingCalculator.Calculate(
+                                    statement,
+                                    closingDate,
+                                    cc.CreditCardFinancingAnnualRate,
+                                    creditCardStatementPayments
+                                        .Where(p => p.FixedExpenseID == statement.ID)
+                                        .Select(p => (p.Date, p.Amount)));
+                                carriedPrincipal += calculation.CarriedPrincipal;
+                                financingInterest += calculation.Interest;
+                            }
+                            financingVat = Math.Round(
+                                financingInterest * cc.CreditCardFinancingVatRate / 100m, 2);
+                            financingStampTax = Math.Round(
+                                (nativeTotal + carriedPrincipal + financingInterest + financingVat)
+                                * cc.CreditCardStampTaxRate / 100m, 2);
+                        }
+                        total = cc.Currency == "USD"
+                            ? nativeTotal * cotizacionDolar
+                            : nativeTotal + carriedPrincipal + financingInterest + financingVat + financingStampTax;
 
-                    var projectedAmount = SameMonth(m, startDate.AddMonths(1))
-                        ? (cardAccount.Currency == "USD" ? cardTx.Amount * cotizacionDolar : cardTx.Amount)
-                        : CreditCardProjectionHelper.GetAmountDueArs(cardTx, m, startDate, cotizacionDolar);
-                    if (projectedAmount <= 0) continue;
-                    var monto = projectedAmount;
-
-                    totalesPorCuenta.TryGetValue(cardTx.AccountID, out var acumuladoCuenta);
-                    totalesPorCuenta[cardTx.AccountID] = acumuladoCuenta + monto;
-                }
-
-                foreach (var (accountId, total) in totalesPorCuenta)
-                {
-                    var cc = ccAccounts.FirstOrDefault(a => a.ID == accountId);
-                    if (cc == null) continue;
+                        AddCreditCardScenario(
+                            cc, total,
+                            financedPrincipal: carriedPrincipal,
+                            financingInterest: financingInterest,
+                            financingVat: financingVat,
+                            financingStampTax: financingStampTax);
+                        continue;
+                    }
+                    else if (m > immediateDueMonth)
+                    {
+                        total = cardTransactions
+                            .Where(t => t.AccountID == cc.ID)
+                            .Sum(t => CreditCardProjectionHelper.GetAmountDueArs(t, m, startDate, cotizacionDolar));
+                    }
+                    else
+                    {
+                        continue;
+                    }
 
                     AddCreditCardScenario(cc, total);
                 }
@@ -654,13 +717,23 @@ public class GetDailyBalancesHandler(
                     projectedInterestBalances.TryGetValue(setting.AccountID, out var projectedBalance);
                     var account = accounts.FirstOrDefault(a => a.ID == setting.AccountID);
                     if (account == null) continue;
-                    projectedInterestDue.TryGetValue((setting.AccountID, m.Year, m.Month), out var dueInterest);
-                    if (dueInterest > 0)
-                        AddItem(7, $"Intereses estimados - {account.Name}", dueInterest, false, "InteresEstimado");
+                    projectedInterestDue.TryGetValue((setting.AccountID, m.Year, m.Month), out var dueCharges);
+                    var hasGeneratedCharges = allFixedExpenses.Any(f =>
+                        f.AccountID == setting.AccountID
+                        && f.PaymentYearMonth == monthKey
+                        && InterestExpenseHelper.IsAutomaticOverdraftCharge(f));
+                    if (!hasGeneratedCharges)
+                    {
+                        if (dueCharges.Interest > 0)
+                            AddItem(7, $"Intereses estimados - {account.Name}", dueCharges.Interest, false, "InteresEstimado");
+                        if (dueCharges.Vat > 0)
+                            AddItem(7, $"IVA estimado sobre intereses - {account.Name}", dueCharges.Vat, false, "InteresEstimado");
+                        if (dueCharges.StampTax > 0)
+                            AddItem(7, $"Sellos estimados por descubierto - {account.Name}", dueCharges.StampTax, false, "InteresEstimado");
+                    }
 
                     decimal estimatedInterest = 0m;
-                    decimal? previousBalance = null;
-                    int sameBalanceDays = 0;
+                    decimal estimatedStampTax = 0m;
 
                     for (int day = 1; day <= daysInMonth; day++)
                     {
@@ -685,23 +758,35 @@ public class GetDailyBalancesHandler(
                             .Where(t => t.AccountID == setting.AccountID && t.DateTransaction!.Value.Day == day && t.Category.Type != "Ingreso")
                             .Sum(t => t.Currency == "USD" ? t.Amount * cotizacionDolar : t.Amount);
 
-                        var estimatedInterestPayment = day == 7 ? dueInterest : 0m;
+                        var estimatedInterestPayment = day == 7
+                            ? dueCharges.Interest + dueCharges.Vat + dueCharges.StampTax
+                            : 0m;
                         projectedBalance += fixedIncomeDelta + manualIncomeDelta
                                           - fixedExpenseDelta - manualExpenseDelta - estimatedInterestPayment;
-                        sameBalanceDays = previousBalance.HasValue && projectedBalance == previousBalance.Value
-                            ? sameBalanceDays + 1
-                            : 1;
-                        previousBalance = projectedBalance;
 
                         if (projectedBalance < 0)
-                            estimatedInterest += Math.Round(Math.Abs(projectedBalance) * setting.InterestRate * sameBalanceDays / 365m, 2);
+                        {
+                            // Misma fórmula que AccountInterestService: cada día se
+                            // calcula una sola vez. Multiplicar por días consecutivos
+                            // y volver a sumar producía crecimiento triangular.
+                            estimatedInterest += Math.Round(
+                                Math.Abs(projectedBalance) * setting.InterestRate / 365m, 2);
+                            if (setting.ApplyStampTax)
+                                estimatedStampTax += Math.Round(
+                                    Math.Abs(projectedBalance) * setting.StampTaxAnnualRate / 365m, 2);
+                        }
                     }
 
                     estimatedInterest = Math.Round(estimatedInterest, 2);
-                    if (estimatedInterest > 0)
+                    estimatedStampTax = Math.Round(estimatedStampTax, 2);
+                    var estimatedVat = setting.ApplyVat
+                        ? Math.Round(estimatedInterest * setting.VatRate, 2)
+                        : 0m;
+                    if (estimatedInterest > 0 || estimatedVat > 0 || estimatedStampTax > 0)
                     {
                         var nextMonth = m.AddMonths(1);
-                        projectedInterestDue[(setting.AccountID, nextMonth.Year, nextMonth.Month)] = estimatedInterest;
+                        projectedInterestDue[(setting.AccountID, nextMonth.Year, nextMonth.Month)] =
+                            (estimatedInterest, estimatedVat, estimatedStampTax);
                     }
 
                     projectedInterestBalances[setting.AccountID] = projectedBalance;

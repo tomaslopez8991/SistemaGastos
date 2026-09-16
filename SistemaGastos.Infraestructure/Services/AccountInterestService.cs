@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.Interfaces;
 using SistemaGastos.Application.Helpers;
@@ -8,6 +9,7 @@ namespace SistemaGastos.Infraestructure.Services;
 public class AccountInterestService(IApplicationDbContext context) : IAccountInterestService
 {
     private const int InterestCategoryID = 8;
+    private static readonly ConcurrentDictionary<int, SemaphoreSlim> AccountLocks = new();
 
     public async Task RunAccrualAsync(CancellationToken cancellationToken = default)
     {
@@ -15,24 +17,42 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
             .Where(s => s.Enabled)
             .ToListAsync(cancellationToken);
 
-        var yesterday = DateTime.Today.AddDays(-1);
+        var today = DateTime.Today;
+        var yesterday = today.AddDays(-1);
+        var currentMonthStart = new DateTime(today.Year, today.Month, 1);
 
         foreach (var setting in settings)
         {
-            var lastLog = await context.AccountInterestDailyLog
-                .Where(l => l.AccountID == setting.AccountID)
-                .OrderByDescending(l => l.Date)
-                .FirstOrDefaultAsync(cancellationToken);
-
-            var fromDate = lastLog != null ? lastLog.Date.AddDays(1) : setting.CreatedAt.Date;
-
-            if (fromDate <= yesterday)
+            var accountLock = AccountLocks.GetOrAdd(setting.AccountID, _ => new SemaphoreSlim(1, 1));
+            await accountLock.WaitAsync(cancellationToken);
+            try
             {
-                await BuildAndSaveLogsAsync(setting, fromDate, yesterday, lastLog?.Balance, lastLog?.DayCounter ?? 0, lastLog?.CumulativeInterest ?? 0m, cancellationToken);
-            }
+                // El mes actual se reconstruye para incorporar movimientos cargados,
+                // editados o eliminados con una fecha anterior a hoy.
+                var currentLogs = await context.AccountInterestDailyLog
+                    .Where(l => l.AccountID == setting.AccountID && l.Date >= currentMonthStart)
+                    .ToListAsync(cancellationToken);
+                if (currentLogs.Count > 0)
+                {
+                    context.AccountInterestDailyLog.RemoveRange(currentLogs);
+                    await context.SaveChangesAsync(cancellationToken);
+                }
 
-            await CreateMonthlyChargesIfDueAsync(setting, cancellationToken);
-            await SyncCurrentMonthExpenseAsync(setting, cancellationToken);
+                var fromDate = setting.CreatedAt.Date > currentMonthStart
+                    ? setting.CreatedAt.Date
+                    : currentMonthStart;
+                if (fromDate <= yesterday)
+                {
+                    await BuildAndSaveLogsAsync(setting, fromDate, yesterday, null, 0, 0m, cancellationToken);
+                }
+
+                await CreateMonthlyChargesIfDueAsync(setting, cancellationToken);
+                await SyncCurrentMonthExpenseAsync(setting, cancellationToken);
+            }
+            finally
+            {
+                accountLock.Release();
+            }
         }
     }
 
@@ -42,24 +62,33 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
             .Where(s => s.Enabled && s.UserID == userId)
             .ToListAsync(cancellationToken);
 
-        var yesterday = DateTime.Today.AddDays(-1);
+        var today = DateTime.Today;
+        var yesterday = today.AddDays(-1);
+        var currentMonthStart = new DateTime(today.Year, today.Month, 1);
         foreach (var setting in settings)
         {
-            // Recalcula únicamente el mes en curso (la racha de saldo negativo
-            // se asume iniciada este mes), reconstruyendo el saldo día por día
-            // a partir de las transacciones. Los días con saldo >= 0 quedan
-            // con interés $0 y no se contabilizan.
-            var fromDate = setting.CreatedAt.Date;
-            var logsToRemove = await context.AccountInterestDailyLog
-                .Where(l => l.AccountID == setting.AccountID)
-                .ToListAsync(cancellationToken);
-
-            context.AccountInterestDailyLog.RemoveRange(logsToRemove);
-            await context.SaveChangesAsync(cancellationToken);
-
-            if (fromDate <= yesterday)
+            var accountLock = AccountLocks.GetOrAdd(setting.AccountID, _ => new SemaphoreSlim(1, 1));
+            await accountLock.WaitAsync(cancellationToken);
+            try
             {
-                await BuildAndSaveLogsAsync(setting, fromDate, yesterday, null, 0, 0m, cancellationToken);
+                var fromDate = setting.CreatedAt.Date > currentMonthStart
+                    ? setting.CreatedAt.Date
+                    : currentMonthStart;
+                var logsToRemove = await context.AccountInterestDailyLog
+                    .Where(l => l.AccountID == setting.AccountID && l.Date >= currentMonthStart)
+                    .ToListAsync(cancellationToken);
+
+                context.AccountInterestDailyLog.RemoveRange(logsToRemove);
+                await context.SaveChangesAsync(cancellationToken);
+
+                if (fromDate <= yesterday)
+                {
+                    await BuildAndSaveLogsAsync(setting, fromDate, yesterday, null, 0, 0m, cancellationToken);
+                }
+            }
+            finally
+            {
+                accountLock.Release();
             }
         }
     }
@@ -149,9 +178,10 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
             dayCounter = (prevBalance.HasValue && balance == prevBalance.Value) ? dayCounter + 1 : 1;
             prevBalance = balance;
 
-            // (|saldo| * tasa * días consecutivos con este saldo) / 365
+            // Interés de un día sobre el saldo al cierre. DayCounter es informativo;
+            // multiplicarlo aquí y volver a acumular produciría interés triangular.
             var dailyInterest = balance < 0
-                ? Math.Round(Math.Abs(balance) * setting.InterestRate * dayCounter / 365m, 2)
+                ? Math.Round(Math.Abs(balance) * setting.InterestRate / 365m, 2)
                 : 0m;
 
             cumulativeInterest += dailyInterest;

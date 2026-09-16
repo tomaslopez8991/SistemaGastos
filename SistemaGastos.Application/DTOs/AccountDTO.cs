@@ -15,11 +15,16 @@ public record AccountDto
     public int? ClosingDay {  get; init; }
     public int? DueDay { get; init; }
     public int? DueMonthOffset { get; init; }
+    public string? CreditCardGroupName { get; init; }
     public decimal? MinimumPaymentPercentage { get; init; }
     public decimal? MinimumPaymentManualOverride { get; init; }
     public decimal? EffectiveMinimumPayment { get; init; }
     public TcProjectionMode TcProjectionMode { get; init; }
     public decimal? TcCustomPaymentAmount { get; init; }
+    public TcDistributionStrategy TcDistributionStrategy { get; init; } = TcDistributionStrategy.Weekdays;
+    public decimal CreditCardFinancingAnnualRate { get; init; } = 77.90m;
+    public decimal CreditCardFinancingVatRate { get; init; } = 21m;
+    public decimal CreditCardStampTaxRate { get; init; } = 1.20m;
 }
 
 public record CreateAccountDto(
@@ -32,10 +37,15 @@ public record CreateAccountDto(
     int? ClosingDay,
     int? DueDay,
     int? DueMonthOffset,
+    string? CreditCardGroupName,
     decimal? MinimumPaymentPercentage,
     decimal? MinimumPaymentManualOverride,
     TcProjectionMode TcProjectionMode = TcProjectionMode.Total,
-    decimal? TcCustomPaymentAmount = null
+    decimal? TcCustomPaymentAmount = null,
+    TcDistributionStrategy TcDistributionStrategy = TcDistributionStrategy.Weekdays,
+    decimal CreditCardFinancingAnnualRate = 77.90m,
+    decimal CreditCardFinancingVatRate = 21m,
+    decimal CreditCardStampTaxRate = 1.20m
 );
 
 public record UpdateAccountDto(
@@ -49,10 +59,15 @@ public record UpdateAccountDto(
     int? ClosingDay,
     int? DueDay,
     int? DueMonthOffset,
+    string? CreditCardGroupName,
     decimal? MinimumPaymentPercentage,
     decimal? MinimumPaymentManualOverride,
     TcProjectionMode TcProjectionMode = TcProjectionMode.Total,
-    decimal? TcCustomPaymentAmount = null
+    decimal? TcCustomPaymentAmount = null,
+    TcDistributionStrategy TcDistributionStrategy = TcDistributionStrategy.Weekdays,
+    decimal CreditCardFinancingAnnualRate = 77.90m,
+    decimal CreditCardFinancingVatRate = 21m,
+    decimal CreditCardStampTaxRate = 1.20m
 );
 
 public record AccountTotalDto(string Currency, decimal Total);

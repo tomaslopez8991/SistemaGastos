@@ -62,4 +62,16 @@ public class DailyBalanceItemDto
     public bool IsAutomaticPersonCollection { get; set; }
     public string? TcProjectionMode { get; set; }
     public decimal? TcCustomAmount { get; set; }
+    public string? TcDistributionStrategy { get; set; }
+    public decimal? TcFinancedPrincipal { get; set; }
+    public decimal? TcFinancingInterest { get; set; }
+    public decimal? TcAccruedInterest { get; set; }
+    public decimal? TcFinancingVat { get; set; }
+    public decimal? TcFinancingStampTax { get; set; }
+    public decimal? TcPaidAmount { get; set; }
+    public bool TcIsRemainingBalance { get; set; }
+    public bool CanReschedule { get; set; }
+    public string? ScheduleSourceType { get; set; }
+    public long? ScheduleSourceId { get; set; }
+    public int ScheduleOriginalDay { get; set; }
 }

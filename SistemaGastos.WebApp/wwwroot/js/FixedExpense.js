@@ -256,16 +256,16 @@
                     const tcId    = expense.creditCardAccountID;
                     const tcTotal = expense.tcTotalAmount || expense.amount;
                     const minBtn  = expense.tcMinimumAmount > 0
-                        ? `<button class="btn btn-warning btn-sm" onclick="payTcFromFe(${tcId}, ${expense.tcMinimumAmount}, 'Pagar mínimo', false)" title="Pagar mínimo">
+                        ? `<button class="btn btn-warning btn-sm" onclick="payTcFromFe(${tcId}, ${expense.tcMinimumAmount}, 'Pagar mínimo', false, ${expense.id})" title="Pagar mínimo">
                                <i class="fas fa-minus me-1"></i>Mínimo
                            </button>`
                         : '';
                     actionsHtml = `
-                        <button class="btn btn-danger btn-sm flex-fill fw-bold" onclick="payTcFromFe(${tcId}, ${tcTotal}, 'Pagar total', false)">
+                        <button class="btn btn-danger btn-sm flex-fill fw-bold" onclick="payTcFromFe(${tcId}, ${tcTotal}, 'Pagar total', false, ${expense.id})">
                             <i class="fas fa-check me-1"></i>Total
                         </button>
                         ${minBtn}
-                        <button class="btn btn-outline-secondary btn-sm" onclick="payTcFromFe(${tcId}, ${tcTotal}, 'Pago personalizado', true)" title="Personalizado">
+                        <button class="btn btn-outline-secondary btn-sm" onclick="payTcFromFe(${tcId}, ${tcTotal}, 'Pago personalizado', true, ${expense.id})" title="Personalizado">
                             <i class="fas fa-pencil-alt"></i>
                         </button>
                         <button class="btn btn-outline-primary btn-sm" onclick="editExpense(${expense.id})" title="Editar">
@@ -592,7 +592,7 @@
         });
     }
 
-    window.payTcFromFe = async function (tcId, amount, label, editable) {
+    window.payTcFromFe = async function (tcId, amount, label, editable, fixedExpenseId) {
         let accounts = [];
         try {
             const res  = await fetch(urls.personPaymentAccounts);
@@ -613,6 +613,9 @@
             : `<div class="form-control-plaintext fw-bold text-danger">${fmt.format(amount)}</div>
                <input type="hidden" id="fe-tc-amount" value="${(+amount).toFixed(2)}" />`;
 
+        const now = new Date();
+        const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+            .toISOString().slice(0, 10);
         const { value: formValues, isConfirmed } = await Swal.fire({
             title: label,
             html: `<div class="text-start">
@@ -624,15 +627,28 @@
                     <label class="form-label small fw-semibold">Débitar de cuenta</label>
                     <select id="fe-tc-account" class="form-select">${accountOptions}</select>
                 </div>
+                <div class="mt-3">
+                    <label class="form-label small fw-semibold">Fecha del pago</label>
+                    <input id="fe-tc-payment-date" type="date" class="form-control"
+                           value="${localToday}" max="${localToday}" />
+                </div>
             </div>`,
             showCancelButton: true,
             confirmButtonText: '<i class="fas fa-check me-1"></i>Confirmar pago',
             confirmButtonColor: '#dc3545',
             cancelButtonText: 'Cancelar',
-            preConfirm: () => ({
-                amount:    parseFloat(document.getElementById('fe-tc-amount').value) || 0,
-                accountId: parseInt(document.getElementById('fe-tc-account').value) || 0
-            })
+            preConfirm: () => {
+                const paymentDate = document.getElementById('fe-tc-payment-date').value;
+                if (!paymentDate) {
+                    Swal.showValidationMessage('Seleccioná la fecha real del pago.');
+                    return false;
+                }
+                return {
+                    amount: parseFloat(document.getElementById('fe-tc-amount').value) || 0,
+                    accountId: parseInt(document.getElementById('fe-tc-account').value) || 0,
+                    paymentDate
+                };
+            }
         });
 
         if (!isConfirmed || !formValues || formValues.amount <= 0) return;
@@ -641,7 +657,13 @@
             url: urls.payTc,
             type: 'POST',
             contentType: 'application/json',
-            data: JSON.stringify({ tcAccountId: tcId, sourceAccountId: formValues.accountId, amount: formValues.amount }),
+            data: JSON.stringify({
+                tcAccountId: tcId,
+                sourceAccountId: formValues.accountId,
+                amount: formValues.amount,
+                paymentDate: formValues.paymentDate,
+                fixedExpenseId
+            }),
             headers: { 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() },
             success: response => {
                 if (response.success) {
@@ -651,7 +673,10 @@
                     Swal.fire('Error', response.message || 'No se pudo registrar el pago', 'error');
                 }
             },
-            error: () => Swal.fire('Error', 'No se pudo conectar con el servidor', 'error')
+            error: xhr => Swal.fire(
+                'Error',
+                xhr.responseJSON?.message || 'No se pudo registrar el pago en el servidor',
+                'error')
         });
     };
 

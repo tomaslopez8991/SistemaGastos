@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.Features.Transactions.Queries;
 using SistemaGastos.Application.Interfaces;
 using SistemaGastos.Application.ViewModels;
+using SistemaGastos.Application.Helpers;
+using SistemaGastos.Domain.Enums;
 
 namespace SistemaGastos.Application.Features.Transactions.Handlers;
 
@@ -28,6 +30,22 @@ public class GetCreditCardIndexHandler(IApplicationDbContext context)
             .OrderBy(p => p.Name)
             .ToListAsync(cancellationToken);
 
-        return new CreditCardTransactionIndexVM { Accounts = accounts, Categories = categories, Persons = persons };
+        var cardGroups = accounts
+            .Where(a => a.Type == AccountType.TarjetaCredito)
+            .GroupBy(CreditCardAccountGroupHelper.GetKey)
+            .Select(group => new CreditCardStatementGroupVM(
+                group.OrderBy(a => a.Currency == "ARS" ? 0 : 1).First().ID,
+                CreditCardAccountGroupHelper.GetDisplayName(group),
+                string.Join(" + ", group.Select(a => a.Currency).Distinct().OrderBy(x => x))))
+            .OrderBy(x => x.Name)
+            .ToList();
+
+        return new CreditCardTransactionIndexVM
+        {
+            Accounts = accounts,
+            Categories = categories,
+            Persons = persons,
+            CreditCardGroups = cardGroups
+        };
     }
 }

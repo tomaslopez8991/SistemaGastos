@@ -20,6 +20,33 @@ public class DeleteFixedExpenseHandler(IApplicationDbContext context)
         if (InterestExpenseHelper.IsLiveAccrual(expense, DateTime.Today))
             throw new InvalidOperationException("El interés del mes en curso todavía se calcula diariamente y no puede eliminarse.");
 
+        // Las FK de movimientos e historial son NO ACTION para preservar el registro
+        // contable. Desvinculamos los movimientos y quitamos sólo los metadatos que
+        // pertenecen al gasto antes de eliminarlo.
+        var linkedTransactions = await context.Transaction
+            .Where(t => t.FixedExpenseID == expense.ID)
+            .ToListAsync(cancellationToken);
+        foreach (var transaction in linkedTransactions)
+            transaction.FixedExpenseID = null;
+
+        var linkedCardTransactions = await context.CreditCardTransaction
+            .Where(t => t.FixedExpenseID == expense.ID)
+            .ToListAsync(cancellationToken);
+        foreach (var transaction in linkedCardTransactions)
+            transaction.FixedExpenseID = null;
+
+        var history = await context.FixedExpenseHistory
+            .Where(h => h.FixedExpenseID == expense.ID)
+            .ToListAsync(cancellationToken);
+        context.FixedExpenseHistory.RemoveRange(history);
+
+        var scheduleOverrides = await context.ProjectionScheduleOverride
+            .Where(o => o.UserID == request.UserID
+                     && o.SourceType == "GastoFijo"
+                     && o.SourceID == expense.ID)
+            .ToListAsync(cancellationToken);
+        context.ProjectionScheduleOverride.RemoveRange(scheduleOverrides);
+
         context.FixedExpense.Remove(expense);
 
         await context.SaveChangesAsync(cancellationToken);

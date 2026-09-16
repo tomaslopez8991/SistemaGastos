@@ -36,10 +36,25 @@ public class GetProjectedBalancesHandler(IApplicationDbContext context, IDolarSe
             .Where(t => t.Account.UserID == request.UserID)
             .ToListAsync(cancellationToken);
 
+        // Misma fuente que las cards del módulo de tarjetas de crédito.
+        var currentCardTotals = cardTransactions
+            .GroupBy(t => t.AccountID)
+            .ToDictionary(g => g.Key, g => g.Sum(t => t.Amount));
+
         var allFixedExpenses = await context.FixedExpense
             .AsNoTracking()
             .Include(f => f.Category)
             .Where(f => f.UserID == request.UserID && f.Active)
+            .ToListAsync(cancellationToken);
+
+        var creditCardExpenseIds = allFixedExpenses
+            .Where(f => f.CreditCardAccountID.HasValue)
+            .Select(f => f.ID)
+            .ToList();
+        var creditCardStatementPayments = await context.Transaction
+            .AsNoTracking()
+            .Where(t => t.FixedExpenseID.HasValue && creditCardExpenseIds.Contains(t.FixedExpenseID.Value))
+            .Select(t => new { FixedExpenseID = t.FixedExpenseID!.Value, t.Date, t.Amount })
             .ToListAsync(cancellationToken);
 
         var paidFixedExpenses = await context.Transaction
@@ -164,11 +179,57 @@ public class GetProjectedBalancesHandler(IApplicationDbContext context, IDolarSe
 
             if (!hasCreditCardPayment && m > startDate)
             {
-                foreach (var cardTx in cardTransactions)
+                foreach (var cardAccount in accounts.Where(a => a.Type == AccountType.TarjetaCredito))
                 {
-                    pendingInstallments += SameMonth(m, startDate.AddMonths(1))
-                        ? (cardTx.Account.Currency == "USD" ? cardTx.Amount * cotizacionDolar : cardTx.Amount)
-                        : CreditCardProjectionHelper.GetAmountDueArs(cardTx, m, startDate, cotizacionDolar);
+                    var immediateDueMonth = startDate.AddMonths(Math.Max(1, cardAccount.DueMonthOffset ?? 1));
+                    if (SameMonth(m, immediateDueMonth))
+                    {
+                        var pendingStatements = allFixedExpenses.Where(f =>
+                                f.CreditCardAccountID == cardAccount.ID && f.Amount > 0
+                                && !f.RolledOverDate.HasValue
+                                && string.CompareOrdinal(f.PaymentYearMonth, key) < 0)
+                            .ToList();
+                        var nativeTotal = Math.Abs(cardAccount.Balance);
+                        if (cardAccount.Currency == "USD")
+                        {
+                            pendingInstallments += nativeTotal * cotizacionDolar;
+                        }
+                        else
+                        {
+                            var closingDate = new DateTime(
+                                m.Year,
+                                m.Month,
+                                Math.Min(cardAccount.ClosingDay ?? DateTime.DaysInMonth(m.Year, m.Month),
+                                    DateTime.DaysInMonth(m.Year, m.Month)));
+                            decimal carriedPrincipal = 0m;
+                            decimal financingInterest = 0m;
+                            foreach (var statement in pendingStatements)
+                            {
+                                var calculation = CreditCardFinancingCalculator.Calculate(
+                                    statement,
+                                    closingDate,
+                                    cardAccount.CreditCardFinancingAnnualRate,
+                                    creditCardStatementPayments
+                                        .Where(p => p.FixedExpenseID == statement.ID)
+                                        .Select(p => (p.Date, p.Amount)));
+                                carriedPrincipal += calculation.CarriedPrincipal;
+                                financingInterest += calculation.Interest;
+                            }
+                            var vat = Math.Round(
+                                financingInterest * cardAccount.CreditCardFinancingVatRate / 100m, 2);
+                            var stampTax = Math.Round(
+                                (nativeTotal + carriedPrincipal + financingInterest + vat)
+                                * cardAccount.CreditCardStampTaxRate / 100m, 2);
+                            pendingInstallments += nativeTotal + carriedPrincipal + financingInterest + vat + stampTax;
+                        }
+                    }
+                    else if (m > immediateDueMonth)
+                    {
+                        pendingInstallments += cardTransactions
+                            .Where(t => t.AccountID == cardAccount.ID)
+                            .Sum(t => CreditCardProjectionHelper.GetAmountDueArs(
+                                t, m, startDate, cotizacionDolar));
+                    }
                 }
             }
 

@@ -36,6 +36,28 @@ namespace SistemaGastos.Infraestructure.Migrations
                     b.Property<int?>("ClosingDay")
                         .HasColumnType("int");
 
+                    b.Property<decimal>("CreditCardFinancingAnnualRate")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(7, 3)
+                        .HasColumnType("decimal(7,3)")
+                        .HasDefaultValue(77.90m);
+
+                    b.Property<decimal>("CreditCardFinancingVatRate")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(7, 3)
+                        .HasColumnType("decimal(7,3)")
+                        .HasDefaultValue(21m);
+
+                    b.Property<string>("CreditCardGroupName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal>("CreditCardStampTaxRate")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(7, 3)
+                        .HasColumnType("decimal(7,3)")
+                        .HasDefaultValue(1.20m);
+
                     b.Property<string>("Currency")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -58,6 +80,11 @@ namespace SistemaGastos.Infraestructure.Migrations
 
                     b.Property<decimal?>("TcCustomPaymentAmount")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("TcDistributionStrategy")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<int>("TcProjectionMode")
                         .HasColumnType("int");
@@ -302,6 +329,11 @@ namespace SistemaGastos.Infraestructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int>("DistributionStrategy")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
                     b.Property<int>("Mode")
                         .HasColumnType("int");
 
@@ -461,6 +493,25 @@ namespace SistemaGastos.Infraestructure.Migrations
                     b.Property<string>("ExcludedDays")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<decimal>("FinancedPrincipal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("FinancingClosingDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("FinancingInterest")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("FinancingStampTax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("FinancingVat")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<DateTime?>("LastGeneratedDate")
                         .HasColumnType("datetime2");
 
@@ -486,7 +537,13 @@ namespace SistemaGastos.Infraestructure.Migrations
                     b.Property<decimal?>("PersonPercentage")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<DateTime?>("RolledOverDate")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime?>("StartDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("StatementDueDate")
                         .HasColumnType("datetime2");
 
                     b.Property<int>("UserID")
@@ -763,6 +820,47 @@ namespace SistemaGastos.Infraestructure.Migrations
                     b.HasIndex("UserID");
 
                     b.ToTable("Person");
+                });
+
+            modelBuilder.Entity("SistemaGastos.Domain.Models.ProjectionScheduleOverride", b =>
+                {
+                    b.Property<int>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ID"));
+
+                    b.Property<int>("OriginalDay")
+                        .HasColumnType("int");
+
+                    b.Property<long>("SourceID")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("TargetDay")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UserID")
+                        .HasColumnType("int");
+
+                    b.Property<string>("YearMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("nvarchar(7)");
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("UserID", "SourceType", "SourceID", "YearMonth", "OriginalDay")
+                        .IsUnique();
+
+                    b.ToTable("ProjectionScheduleOverride");
                 });
 
             modelBuilder.Entity("SistemaGastos.Domain.Models.TmpTransaction", b =>

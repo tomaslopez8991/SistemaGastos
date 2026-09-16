@@ -274,6 +274,11 @@
                     const dueMonthOffsetInput = $('#DueMonthOffset').val();
                     const minPaymentPctInput = $('#MinimumPaymentPercentage').val();
                     const minPaymentOverrideInput = $('#MinimumPaymentManualOverride').val();
+                    const projectionModeInput = $('#TcProjectionMode').val();
+                    const distributionStrategyInput = $('#TcDistributionStrategy').val();
+                    const financingAnnualRateInput = $('#CreditCardFinancingAnnualRate').val();
+                    const financingVatRateInput = $('#CreditCardFinancingVatRate').val();
+                    const stampTaxRateInput = $('#CreditCardStampTaxRate').val();
 
                     var data = {
                         ID: parseInt($('#ID').val()) || 0,
@@ -284,8 +289,14 @@
                         ClosingDay: closingInput ? parseInt(closingInput) : null,
                         DueDay: dueInput ? parseInt(dueInput) : null,
                         DueMonthOffset: dueMonthOffsetInput !== undefined && dueMonthOffsetInput !== '' ? parseInt(dueMonthOffsetInput) : null,
+                        CreditCardGroupName: $('#CreditCardGroupName').val()?.trim() || null,
                         MinimumPaymentPercentage: minPaymentPctInput ? parseFloat(minPaymentPctInput) : null,
-                        MinimumPaymentManualOverride: minPaymentOverrideInput ? parseFloat(minPaymentOverrideInput) : null
+                        MinimumPaymentManualOverride: minPaymentOverrideInput ? parseFloat(minPaymentOverrideInput) : null,
+                        TcProjectionMode: projectionModeInput ? parseInt(projectionModeInput) : 0,
+                        TcDistributionStrategy: distributionStrategyInput ? parseInt(distributionStrategyInput) : 1,
+                        CreditCardFinancingAnnualRate: financingAnnualRateInput ? parseFloat(financingAnnualRateInput) : 77.9,
+                        CreditCardFinancingVatRate: financingVatRateInput ? parseFloat(financingVatRateInput) : 21,
+                        CreditCardStampTaxRate: stampTaxRateInput ? parseFloat(stampTaxRateInput) : 1.2
                     };
 
                     if (!data.Name || !data.Currency || !data.Type) {
@@ -307,8 +318,14 @@
                         data.ClosingDay = null;
                         data.DueDay = null;
                         data.DueMonthOffset = null;
+                        data.CreditCardGroupName = null;
                         data.MinimumPaymentPercentage = null;
                         data.MinimumPaymentManualOverride = null;
+                        data.TcProjectionMode = 0;
+                        data.TcDistributionStrategy = 1;
+                        data.CreditCardFinancingAnnualRate = 0;
+                        data.CreditCardFinancingVatRate = 0;
+                        data.CreditCardStampTaxRate = 0;
                     }
 
                     return { payload: data, isEdit: isEdit };

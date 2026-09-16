@@ -3,6 +3,11 @@
     if ($wrapper.length === 0) return;
 
     const apiUrl = $wrapper.data('url') || '/Notifications/GetAll';
+    // TempData habilita el briefing una sola vez tras autenticar. Consumimos la
+    // bandera al cargar este módulo para que Turbo o una visita posterior no
+    // puedan volver a abrir el mismo modal.
+    const showLoginBriefing = window._showLoginNotifications === true;
+    window._showLoginNotifications = false;
 
     const TYPE_CONFIG = {
         task:        { label: 'Tareas',         icon: 'fa-list-check'       },
@@ -92,7 +97,7 @@
             if (data.count > 0) $('#notif-badge').text(data.count).show();
 
             // Modal de bienvenida post-login
-            if (window._showLoginNotifications && data.count > 0) {
+            if (showLoginBriefing && data.count > 0) {
                 showLoginModal(data);
             }
         });
@@ -161,8 +166,8 @@
             html: summaryHtml + itemsHtml,
             width: '460px',
             showCancelButton: true,
-            confirmButtonText: '<i class="fa-solid fa-arrow-right me-1"></i>Ver todas',
-            cancelButtonText: 'Revisar después',
+            confirmButtonText: '<i class="fa-solid fa-arrow-right me-1"></i>Ver ahora',
+            cancelButtonText: 'Ver más tarde',
             confirmButtonColor: '#0d6efd',
             reverseButtons: true,
             focusCancel: true
