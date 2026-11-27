@@ -1,0 +1,8 @@
+{
+  "scope": "Offline controller calls; no server, DB or network",
+  "passwordAcceptsCallerTarget": true,
+  "currentPasswordNotForwarded": true,
+  "profileAcceptsCallerTarget": true,
+  "controllerCount": 19,
+  "protectedControllers": 18
+}

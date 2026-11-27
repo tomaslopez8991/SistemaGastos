@@ -1,0 +1,14 @@
+{
+  "date": "2026-11-26",
+  "securityAssertions": 62,
+  "financialAssertions": 390,
+  "nodeTestFiles": 16,
+  "planningIntegration": "passed",
+  "mainBuildErrors": 0,
+  "worktreeBuildErrors": 0,
+  "realDatabaseTouched": false,
+  "applicationStarted": false,
+  "migrationApplied": false,
+  "migrationSqlValidated": true,
+  "snapshotMatchesModel": true
+}
