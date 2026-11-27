@@ -26,6 +26,8 @@ public class MappingProfile : Profile
         // 1. Lectura: Entity -> DTO
         // Le decimos explícitamente que convierta el entero de la BD al Enum AccountType
         CreateMap<Account, AccountDto>()
+            .ForMember(dest => dest.MinimumPaymentIsEstimated, opt => opt.Ignore())
+            .ForMember(dest => dest.MinimumPaymentYearMonth, opt => opt.Ignore())
             .ForMember(dest => dest.Type, opt => opt.MapFrom(src => (AccountType)src.Type));
 
         // 2. Creación: CreateDTO -> Entity
@@ -57,6 +59,8 @@ public class MappingProfile : Profile
             .ForMember(d => d.DateFormatted, opt => opt.Ignore());
 
         CreateMap<FixedExpense, FixedExpenseDto>()
+            .ForMember(d => d.Loan, opt => opt.Ignore())
+            .ForMember(d => d.LoanTerms, opt => opt.Ignore())
             .ForMember(d => d.AccountName, opt => opt.MapFrom(s => s.Account != null ? s.Account.Name : string.Empty))
             .ForMember(d => d.CategoryName, opt => opt.MapFrom(s => s.Category != null ? s.Category.Name : string.Empty))
             .ForMember(d => d.AmountFormatted, opt => opt.MapFrom(s => s.Amount.ToString("C", new System.Globalization.CultureInfo("es-AR"))))

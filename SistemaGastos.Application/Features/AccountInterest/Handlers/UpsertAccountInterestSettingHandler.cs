@@ -13,6 +13,8 @@ public class UpsertAccountInterestSettingHandler(IApplicationDbContext context)
 {
     public async Task<bool> Handle(UpsertAccountInterestSettingCommand request, CancellationToken cancellationToken)
     {
+        if (!await context.Account.AnyAsync(a => a.ID == request.AccountID && a.UserID == request.UserID, cancellationToken))
+            throw new UnauthorizedAccessException("Recurso no disponible.");
         if (request.InterestRate < 0 || request.VatRate < 0 || request.StampTaxAnnualRate < 0)
             throw new ArgumentException("Las alícuotas no pueden ser negativas.");
 

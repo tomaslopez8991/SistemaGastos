@@ -18,14 +18,28 @@ public class GetAccountInterestPageHandler(IApplicationDbContext context)
             .ToListAsync(cancellationToken);
 
         var accountIds = settings.Select(s => s.AccountID).ToList();
-        var recentCutoff = DateTime.Today.AddDays(-90);
+        var cutoffDay = DateTime.Today.AddDays(-90);
+        var recentCutoff = new DateTime(cutoffDay.Year, cutoffDay.Month, 1);
         var recentLogs = await context.AccountInterestDailyLog
-            .Where(l => l.UserID == request.UserID && accountIds.Contains(l.AccountID) && l.Date >= recentCutoff)
+            .Where(l => l.UserID == request.UserID && accountIds.Contains(l.AccountID) && l.Date >= recentCutoff && l.Date < DateTime.Today)
             .OrderByDescending(l => l.Date)
             .Select(l => new AccountInterestDailyLogDto(
                 l.ID, l.AccountID, l.Date, l.Balance, l.DayCounter, l.DailyInterest, l.CumulativeInterest))
             .ToListAsync(cancellationToken);
 
+        var settingsByAccount = settings.ToDictionary(s => s.AccountID);
+        recentLogs = recentLogs.Select(l => l with {
+            DailyInterest = settingsByAccount[l.AccountID].LimitRecordedDailyInterest(l.Balance, l.DailyInterest, settingsByAccount[l.AccountID].Account.Currency)
+        }).ToList();
+        // Recalcular cada acumulado dentro de su mes, sin arrastrar el campo histórico guardado.
+        recentLogs = recentLogs.GroupBy(l => new { l.AccountID, l.Date.Year, l.Date.Month })
+            .SelectMany(month => {
+                decimal total = 0m;
+                return month.OrderBy(l => l.Date).Select(l => {
+                    total += l.DailyInterest;
+                    return l with { CumulativeInterest = total };
+                }).ToList();
+            }).OrderByDescending(l => l.Date).ToList();
         var logsByAccount = recentLogs.ToLookup(l => l.AccountID);
         var settingDtos = settings.Select(s =>
         {
@@ -34,10 +48,10 @@ public class GetAccountInterestPageHandler(IApplicationDbContext context)
             var currentMonthLogs = accountLogs
                 .Where(l => l.Date.Year == DateTime.Today.Year && l.Date.Month == DateTime.Today.Month)
                 .ToList();
-            var cumulativeInterest = currentMonthLogs.FirstOrDefault()?.CumulativeInterest ?? 0m;
+            var cumulativeInterest = currentMonthLogs.Sum(l => l.DailyInterest);
             var accruedVat = s.ApplyVat ? decimal.Round(cumulativeInterest * s.VatRate, 2) : 0m;
             var accruedStampTax = s.ApplyStampTax
-                ? decimal.Round(currentMonthLogs.Sum(l => Math.Abs(Math.Min(l.Balance, 0m))) * s.StampTaxAnnualRate / 365m, 2)
+                ? decimal.Round(currentMonthLogs.Sum(l => s.GetChargeableOverdraft(l.Balance, s.Account.Currency)) * s.StampTaxAnnualRate / 365m, 2)
                 : 0m;
 
             return new AccountInterestSettingDto(

@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.DTOs;
@@ -53,10 +53,13 @@ public class GetTmpTransactionFormHandler(IApplicationDbContext context, IDolarS
         }
         formDto.Accounts = accountsList;
 
-        // Próximos 11 meses
+        var anchor = request.Year is >= 1900 and <= 9998 && request.Month is >= 1 and <= 12
+            ? new DateTime(request.Year.Value, request.Month.Value, 1)
+            : new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        // Incluir el mes elegido, no empezar siempre por el siguiente a hoy.
         var nextMonths = new List<MonthSelectionDto>();
-        var date = DateTime.Today.AddMonths(1);
-        for (int i = 0; i < 11; i++)
+        var date = anchor;
+        for (int i = 0; i < 12; i++)
         {
             nextMonths.Add(new MonthSelectionDto
             {
@@ -75,7 +78,8 @@ public class GetTmpTransactionFormHandler(IApplicationDbContext context, IDolarS
             Amount = 0,
             CategoryID = 0,
             AccountID = null,
-            DateTransaction = DateTime.Now,
+            DateTransaction = anchor.AddDays(Math.Min(DateTime.Today.Day,
+                DateTime.DaysInMonth(anchor.Year, anchor.Month)) - 1),
             EsRecurrente = false
         };
 
@@ -84,14 +88,25 @@ public class GetTmpTransactionFormHandler(IApplicationDbContext context, IDolarS
         {
             var transaction = await context.TmpTransaction
                 .AsNoTracking()
+                .Include(t => t.Loan)
                 .Include(t => t.Category)
                 .Include(t => t.Account)
                 .FirstOrDefaultAsync(t => t.ID == request.ID.Value && t.UserID == request.UserID, cancellationToken);
 
+            if (transaction?.LoanID != null)
+                transaction = await context.TmpTransaction.AsNoTracking().Include(t => t.Loan)
+                    .Where(t => t.LoanID == transaction.LoanID && t.UserID == request.UserID)
+                    .OrderBy(t => t.LoanInstallmentNumber).FirstAsync(cancellationToken);
             if (transaction != null)
             {
                 formDto.Transaction = new TmpTransactionDto
                 {
+                    Loan = transaction.Loan == null ? null : SistemaGastos.Application.Helpers.LoanProjectionHelper.Summary(transaction.Loan),
+                    LoanTerms = transaction.Loan == null ? null : new LoanTermsDto {
+                        PaymentDay = transaction.Loan.PaymentDay, OriginalPrincipal = transaction.Loan.OriginalPrincipal, TotalInstallments = transaction.Loan.TotalInstallments,
+                        RemainingInstallments = transaction.Loan.RemainingInstallments,
+                        PayoffAmount = transaction.Loan.PayoffAmount, PayoffQuoteDate = transaction.Loan.PayoffQuoteDate },
+                    LoanInstallmentNumber = transaction.LoanInstallmentNumber,
                     ID = transaction.ID,
                     Description = transaction.Description,
                     Amount = transaction.Amount,
@@ -99,7 +114,7 @@ public class GetTmpTransactionFormHandler(IApplicationDbContext context, IDolarS
                     CategoryID = transaction.CategoryID,
                     AccountID = transaction.AccountID,
                     DateTransaction = transaction.DateTransaction,
-                    EsRecurrente = (bool)transaction.EsRecurrente,
+                    EsRecurrente = transaction.EsRecurrente ?? false,
                     DistributionEndDay = transaction.DistributionEndDay,
                     ExcludedDays = transaction.ExcludedDays
                 };

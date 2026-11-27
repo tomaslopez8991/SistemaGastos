@@ -1,10 +1,11 @@
-﻿using MediatR;
+using MediatR;
 using SistemaGastos.Application.DTOs;
 
 namespace SistemaGastos.Application.Features.FixedExpense.Commands;
 
 public record CreateFixedExpenseCommand : IRequest<int>
 {
+    public SistemaGastos.Application.DTOs.LoanTermsDto? LoanTerms { get; init; }
     public int UserID { get; init; }
     public string Name { get; init; }
     public decimal Amount { get; init; }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -8,7 +8,9 @@ namespace SistemaGastos.Application.ViewModels
 {
     public class BudgetStatusViewModel
     {
+        public bool IsInformational { get; set; }
         public int ID { get; set; }
+        public int CategoryId { get; set; }
         public string CategoryName { get; set; }
         public string CategoryIcon { get; set; } // Ej: fa-solid fa-burger
         public string CategoryColor { get; set; } // Ej: #ff0000
@@ -19,7 +21,7 @@ namespace SistemaGastos.Application.ViewModels
 
         // Lógica de porcentaje (Tope 100% visual para no romper la gráfica)
         public int Percentage => Limit == 0 ? 100 : (int)((Spent / Limit) * 100);
-        public int PercentageVisual => Percentage > 100 ? 100 : Percentage;
+        public int PercentageVisual => Math.Clamp(Percentage, 0, 100);
 
         // Semáforo de colores
         public string StatusColor => Percentage >= 100 ? "bg-danger" :
@@ -31,5 +33,8 @@ namespace SistemaGastos.Application.ViewModels
         public decimal ProjectedAmount { get; set; } // Cuánto gastarás a fin de mes a este ritmo
         public bool ShowPacingAlert { get; set; }    // ¿Debemos mostrar la alerta?
         public decimal PacingDeviation { get; set; } // Diferencia (Proyección - Límite)
+        public string DistributionMode { get; set; } = "None";
+        public string? DistributionDays { get; set; }
+        public Dictionary<int, decimal> DailyAvailable { get; set; } = new();
     }
 }

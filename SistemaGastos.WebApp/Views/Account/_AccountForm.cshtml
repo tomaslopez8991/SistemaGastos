@@ -1,9 +1,15 @@
-﻿@model SistemaGastos.Application.DTOs.AccountDto
+@model SistemaGastos.Application.DTOs.AccountDto
 @{
     Layout = null;
+    var cardRules = Model.CreditCardConfiguration ?? new SistemaGastos.Domain.Models.CreditCardConfiguration();
 }
 
 <form id="form-account">
+    <div class="mb-3 text-start border rounded p-3">
+        <label asp-for="BalanceWarningThreshold" class="form-label fw-semibold">Advertir al alcanzar este saldo o bajar de él</label>
+        <input asp-for="BalanceWarningThreshold" type="number" step="0.01" class="form-control" placeholder="Ej: -1980000" />
+        <div class="form-text">En la moneda de esta cuenta. Ejemplo: -1.980.000 advierte con -2.000.000. Dejá vacío para desactivar. Se aplica a los saldos diarios del calendario.</div>
+    </div>
     <input type="hidden" asp-for="ID" />
 
     <div class="row mb-3 text-start">
@@ -67,9 +73,9 @@
         </div>
         <div class="row mt-2">
             <div class="col-12 mb-2">
-                <label asp-for="CreditCardGroupName" class="form-label fw-bold small">Tarjeta / resumen asociado</label>
+                <label asp-for="CreditCardGroupName" class="form-label fw-bold small">Tarjeta multimoneda / resumen asociado</label>
                 <input asp-for="CreditCardGroupName" class="form-control" maxlength="100" placeholder="Ej: VISA 4788" />
-                <small class="text-muted" style="font-size: 0.7em;">Usá exactamente el mismo nombre en las cuentas ARS y USD de la misma tarjeta.</small>
+                <small class="text-muted" style="font-size: 0.7em;">Usá el mismo identificador en los saldos ARS y USD de una misma tarjeta. En el calendario se muestran juntos en pesos al dólar MEP, con el detalle por moneda.</small>
             </div>
             <div class="col-12">
                 <label for="DueMonthOffset" class="form-label fw-bold small">El vencimiento cae en...</label>
@@ -88,7 +94,9 @@
                 <small class="text-muted" style="font-size: 0.7em;">% del saldo usado para calcular el pago mínimo sugerido.</small>
             </div>
             <div class="col-6">
+                <div class="form-check mb-2"><input id="ConfirmStatementMinimum" type="checkbox" class="form-check-input" /><label for="ConfirmStatementMinimum" class="form-check-label small">Confirmar el mínimo manual para el último resumen pendiente</label></div>
                 <label asp-for="MinimumPaymentManualOverride" class="form-label fw-bold small">Pago Mínimo Manual</label>
+                <small class="text-muted d-block">Al modificarlo, reemplaza la estimación del último resumen pendiente. Los próximos cierres estimarán su mínimo con el porcentaje configurado o la proporción del anterior.</small>
                 <input asp-for="MinimumPaymentManualOverride" type="number" step="0.01" min="0" class="form-control" placeholder="Opcional" />
                 <small class="text-muted" style="font-size: 0.7em;">Si el resumen indica otro monto, cargalo acá y pisa el cálculo automático.</small>
             </div>
@@ -110,9 +118,32 @@
                     <option value="1">Solo lunes a viernes</option>
                     <option value="2">Pago único antes del vencimiento</option>
                     <option value="3">Pago único antes del cierre</option>
+                    <option value="4">Pago único el día del cierre</option>
                 </select>
             </div>
         </div>
+        <details class="border rounded p-3 mt-3"><summary class="fw-semibold">Límites y reglas del mínimo por entidad</summary>
+            <p class="small text-body-secondary mt-2">El límite de compra no se usa como límite financiable. Las reglas generan una estimación; el mínimo informado por el banco prevalece.</p>
+            <div class="form-check mb-3"><input id="cc-rule-enabled" type="checkbox" class="form-check-input" checked="@cardRules.UseComponentMinimum"/><label for="cc-rule-enabled" class="form-check-label">Calcular mínimo por componentes</label></div>
+            <div class="row g-3">
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-PurchaseLimit">Límite de compra (moneda de la cuenta)</label><input id="cc-rule-PurchaseLimit" type="number" min="0" step="0.0001" class="form-control" value="@(cardRules.PurchaseLimit?.ToString(System.Globalization.CultureInfo.InvariantCulture))"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-FinancingLimit">Límite de financiación (independiente)</label><input id="cc-rule-FinancingLimit" type="number" min="0" step="0.0001" class="form-control" value="@(cardRules.FinancingLimit?.ToString(System.Globalization.CultureInfo.InvariantCulture))"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-FinancingMonthlyRate">TEM de financiación (%)</label><input id="cc-rule-FinancingMonthlyRate" type="number" min="0" step="0.0001" class="form-control" value="@(cardRules.FinancingMonthlyRate?.ToString(System.Globalization.CultureInfo.InvariantCulture))"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-PenaltyAnnualRate">TNA punitoria sobre mínimo impago (%)</label><input id="cc-rule-PenaltyAnnualRate" type="number" min="0" step="0.0001" class="form-control" value="@cardRules.PenaltyAnnualRate.ToString(System.Globalization.CultureInfo.InvariantCulture)"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-EstimatedExchangeRate">MEP estimado para simulación (ARS por USD)</label><input id="cc-rule-EstimatedExchangeRate" type="number" min="0" step="0.0001" class="form-control" value="@(cardRules.EstimatedExchangeRate?.ToString(System.Globalization.CultureInfo.InvariantCulture))"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-UsdPerceptionRate">Percepciones USD al pesificar (%)</label><input id="cc-rule-UsdPerceptionRate" type="number" min="0" step="0.0001" class="form-control" value="@cardRules.UsdPerceptionRate.ToString(System.Globalization.CultureInfo.InvariantCulture)"/></div>
+</div><div class="form-check mt-3"><input id="cc-rule-monthly" type="checkbox" class="form-check-input" checked="@cardRules.UseMonthlyRate"/><label for="cc-rule-monthly" class="form-check-label">Usar TEM / 30 para el interés diario (si no, se usa TNA / 365)</label></div>
+<p class="small text-body-secondary mt-2">La percepción USD se configura por separado; cero conserva la conversión MEP sin impuestos adicionales. No modifica pagos ni cotizaciones históricas.</p>
+<button type="button" id="cc-rule-santander" class="btn btn-sm btn-outline-primary mb-3">Usar porcentajes de referencia Santander Visa</button><div class="row g-3">
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-ChargesPercentage">Intereses/cargos/comisiones (%)</label><input id="cc-rule-ChargesPercentage" type="number" min="0" max="100" step="0.01" class="form-control" value="@cardRules.ChargesPercentage.ToString(System.Globalization.CultureInfo.InvariantCulture)"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-PreviousBalancePercentage">Saldo anterior (%)</label><input id="cc-rule-PreviousBalancePercentage" type="number" min="0" max="100" step="0.01" class="form-control" value="@cardRules.PreviousBalancePercentage.ToString(System.Globalization.CultureInfo.InvariantCulture)"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-ShortPurchasesPercentage">Compras de 1 a 3 cuotas (%)</label><input id="cc-rule-ShortPurchasesPercentage" type="number" min="0" max="100" step="0.01" class="form-control" value="@cardRules.ShortPurchasesPercentage.ToString(System.Globalization.CultureInfo.InvariantCulture)"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-MediumPurchasesPercentage">Compras de 4 a 12 cuotas (%)</label><input id="cc-rule-MediumPurchasesPercentage" type="number" min="0" max="100" step="0.01" class="form-control" value="@cardRules.MediumPurchasesPercentage.ToString(System.Globalization.CultureInfo.InvariantCulture)"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-LongPurchasesPercentage">Compras de 13 o más cuotas (%)</label><input id="cc-rule-LongPurchasesPercentage" type="number" min="0" max="100" step="0.01" class="form-control" value="@cardRules.LongPurchasesPercentage.ToString(System.Globalization.CultureInfo.InvariantCulture)"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-CashAdvancePercentage">Adelantos de efectivo (%)</label><input id="cc-rule-CashAdvancePercentage" type="number" min="0" max="100" step="0.01" class="form-control" value="@cardRules.CashAdvancePercentage.ToString(System.Globalization.CultureInfo.InvariantCulture)"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-ExcessPercentage">Excedente sobre límite financiable (%)</label><input id="cc-rule-ExcessPercentage" type="number" min="0" max="100" step="0.01" class="form-control" value="@cardRules.ExcessPercentage.ToString(System.Globalization.CultureInfo.InvariantCulture)"/></div>
+<div class="col-sm-6"><label class="form-label small" for="cc-rule-UnpaidMinimumPercentage">Mínimo anterior impago (%)</label><input id="cc-rule-UnpaidMinimumPercentage" type="number" min="0" max="100" step="0.01" class="form-control" value="@cardRules.UnpaidMinimumPercentage.ToString(System.Globalization.CultureInfo.InvariantCulture)"/></div>
+</div><p class="small text-body-secondary mt-3 mb-0">El excedente completa únicamente lo que no cubre el mínimo base. La aplicación exacta y los redondeos del banco pueden variar. Las cuotas cargadas ya contienen sus costos: no se vuelve a financiar su importe antes del vencimiento.</p></details>
         <div class="border-top mt-3 pt-3">
             <div class="d-flex align-items-start gap-2 mb-2">
                 <i class="fa-solid fa-chart-line text-primary mt-1"></i>

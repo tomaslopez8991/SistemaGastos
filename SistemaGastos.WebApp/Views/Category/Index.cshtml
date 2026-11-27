@@ -7,6 +7,7 @@
 
 <div id="category-container"
      class="category-page"
+     data-can-manage="@User.IsInRole("Admin").ToString().ToLowerInvariant()"
      data-url-list="@Url.Action("GetCategoriesJson", "Category")"
      data-url-form="@Url.Action("GetCategoryForm", "Category")"
      data-url-save="@Url.Action("Save", "Category")"
@@ -20,10 +21,12 @@
             </div>
             <p class="text-body-secondary mb-0">Organizá ingresos y gastos para entender mejor tus movimientos.</p>
         </div>
+        @if (User.IsInRole("Admin")) {
         <button type="button" class="btn btn-primary category-new-button" id="new-category-button">
             <i class="fa-solid fa-plus" aria-hidden="true"></i>
             <span>Nueva categoría</span>
         </button>
+        }
     </header>
 
     <section class="category-toolbar" aria-label="Filtros de categorías">

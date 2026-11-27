@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using SistemaGastos.Domain.Enums;
 
@@ -20,6 +20,9 @@ namespace SistemaGastos.Domain.Models
         public decimal Amount { get; set; }
 
         //Foreign keys
+        public int? LoanID { get; set; }
+        public int? LoanInstallmentNumber { get; set; }
+        public virtual Loan? Loan { get; set; }
         public int AccountID { get; set; }
         public int CategoryID { get; set; }
         public int? FixedExpenseID { get; set; }
@@ -34,6 +37,7 @@ namespace SistemaGastos.Domain.Models
         [ForeignKey("FixedExpenseID")]
         public virtual FixedExpense? FixedExpense { get; set; }
 
+        public string? PersonCollectionYearMonth { get; set; }
         public int? PersonID { get; set; }
         public decimal? PersonPercentage { get; set; }
         [ForeignKey("PersonID")]

@@ -15,6 +15,7 @@ public class SetDayAmountOverrideHandler(IApplicationDbContext context)
             .FirstOrDefaultAsync(t => t.ID == request.TmpTransactionID && t.UserID == request.UserID, cancellationToken)
             ?? throw new Exception("Transacción planificada no encontrada");
 
+        if (tx.LoanID.HasValue) throw new FluentValidation.ValidationException("Editá el préstamo para cambiar el importe de sus cuotas.");
         var overrides = string.IsNullOrEmpty(tx.DayAmountOverrides)
             ? new Dictionary<string, decimal>()
             : JsonSerializer.Deserialize<Dictionary<string, decimal>>(tx.DayAmountOverrides) ?? new();

@@ -1,4 +1,4 @@
-using MediatR;
+﻿using MediatR;
 using SistemaGastos.Domain.Enums;
 
 namespace SistemaGastos.Application.Features.TmpTransactions.Commands;
@@ -10,4 +10,5 @@ public record SetCreditCardProjectionScenarioCommand(
     int Month,
     TcProjectionMode Mode,
     decimal? CustomAmount,
-    TcDistributionStrategy DistributionStrategy) : IRequest<bool>;
+    TcDistributionStrategy DistributionStrategy,
+    bool ApplyToGroup = false) : IRequest<bool>;

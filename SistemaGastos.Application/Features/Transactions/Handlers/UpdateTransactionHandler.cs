@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.DTOs;
 using SistemaGastos.Application.Features.Transactions.Commands;
@@ -12,6 +12,9 @@ public class UpdateTransactionHandler(IApplicationDbContext context)
 {
     public async Task<bool> Handle(UpdateTransactionCommand request, CancellationToken cancellationToken)
     {
+        await SistemaGastos.Application.Helpers.OwnershipGuard.LinksAsync(context, request.UserID, null, request.CategoryID, request.PersonID, cancellationToken);
+        if (request.FixedExpenseID.HasValue && !await context.FixedExpense.AnyAsync(f => f.ID == request.FixedExpenseID && f.UserID == request.UserID, cancellationToken))
+            throw new UnauthorizedAccessException("Recurso no disponible.");
         if (request.Splits == null || !request.Splits.Any())
         {
             request.Splits = new List<TransactionSplitDto>

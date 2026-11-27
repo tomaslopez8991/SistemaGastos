@@ -24,12 +24,16 @@ public class GetAllFixedIncomesHandler(IApplicationDbContext context, IDolarServ
             .OrderBy(f => f.ReceiptDay)
             .ToListAsync(cancellationToken);
 
+        var paymentMonthKey = $"{request.Year}-{request.Month:D2}";
         // Ingresos ya cobrados este mes/año → guardamos el monto real cobrado
         var receivedTransactions = await context.Transaction
             .AsNoTracking()
             .Where(t => t.FixedIncomeID != null
-                     && t.Date.Year == request.Year
-                     && t.Date.Month == request.Month)
+                     && ((t.Date.Year == request.Year && t.Date.Month == request.Month
+                         && !context.ProjectionScheduleOverride.Any(o => o.UserID == request.UserID && o.SourceType == "Gestionado:IngresoFijo"
+                             && o.SourceID == t.FixedIncomeID && o.Amount == t.ID && o.YearMonth != paymentMonthKey))
+                         || context.ProjectionScheduleOverride.Any(o => o.UserID == request.UserID && o.SourceType == "Gestionado:IngresoFijo"
+                             && o.SourceID == t.FixedIncomeID && o.Amount == t.ID && o.YearMonth == paymentMonthKey)))
             .Select(t => new { IncomeID = t.FixedIncomeID!.Value, t.Amount, Currency = "ARS" })
             .ToListAsync(cancellationToken);
 
@@ -44,8 +48,14 @@ public class GetAllFixedIncomesHandler(IApplicationDbContext context, IDolarServ
 
         var currentMonthKey = $"{request.Year}-{request.Month:D2}";
 
+        var monthlyOverrides = await context.ProjectionScheduleOverride.AsNoTracking()
+            .Where(o => o.UserID == request.UserID && o.YearMonth == currentMonthKey).ToListAsync(cancellationToken);
         return incomes.Select(f =>
         {
+            f.Amount = SistemaGastos.Application.Helpers.MonthlyProjectionHelper.Amount(monthlyOverrides, "IngresoFijo", f.ID, f.Amount);
+            f.ReceiptDay = SistemaGastos.Application.Helpers.MonthlyProjectionHelper.Day(monthlyOverrides,
+                f.PersonID.HasValue ? "Personas" : "IngresoFijo",
+                f.PersonID ?? f.ID, f.ReceiptDay, request.Year, request.Month);
             decimal amountArs = f.Currency == "USD" ? f.Amount * dolarRate : f.Amount;
 
             bool isPaused = !string.IsNullOrEmpty(f.PausedMonths) &&

@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 
 namespace SistemaGastos.Application.DTOs;
 
@@ -14,8 +14,10 @@ public record CreditCardTransactionDto
     public int AccountID { get; init; }
     public int? ActualInstallment { get; init; }
     public int? Installments { get; init; }
+    public bool IsStatementCharge { get; init; }
+    public bool IsCashAdvance { get; init; }
     public bool Fixed { get; init; }
-    public List<CreditCardTransactionPersonDto> SharedWith { get; init; } = [];
+    public List<CreditCardTransactionPersonDto>? SharedWith { get; init; } = [];
 
     // Propiedades de lectura (aplanadas)
     public string CategoryName { get; init; } = string.Empty;
@@ -37,7 +39,10 @@ public record CreditCardFormDto(
 public record CreditCardTotalsDto(
     decimal TotalArs, decimal TotalUsd,
     decimal FixedArs, decimal FixedUsd,
-    decimal VariableArs, decimal VariableUsd);
+    decimal VariableArs, decimal VariableUsd)
+{
+    public List<CreditCardStatementDetailDto> StatementDetails { get; init; } = new();
+}
 
 public record CategoryBreakdownDto(
     string CategoryName,
@@ -55,5 +60,7 @@ public record UpdateCreditCardTransactionDto(
     int? Installments,
     int? ActualInstallment,
     bool Fixed,
-    List<CreditCardTransactionPersonDto>? SharedWith = null
+    List<CreditCardTransactionPersonDto>? SharedWith = null,
+    bool IsCashAdvance = false,
+    bool IsStatementCharge = false
 );

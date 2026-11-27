@@ -16,6 +16,9 @@ namespace SistemaGastos.Domain.Models
 
         public int? CollectionDay { get; set; }
         public decimal? DiscountAmount { get; set; }
+        public int? DiscountInstallments { get; set; }
+        public string? DiscountStartYearMonth { get; set; }
+        public string? DiscountDescription { get; set; }
         public string? CollectedMonths { get; set; }
         public string? CollectionFrom { get; set; }
 

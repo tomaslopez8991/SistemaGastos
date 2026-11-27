@@ -37,7 +37,7 @@ public class GetCreditCardTransactionFormHandler(IApplicationDbContext context)
         if (request.Id.HasValue)
             transaction = await context.CreditCardTransaction
                 .Include(t => t.SharedWith).ThenInclude(s => s.Person)
-                .FirstOrDefaultAsync(t => t.ID == request.Id.Value, cancellationToken);
+                .FirstOrDefaultAsync(t => t.ID == request.Id.Value && t.Account.UserID == request.UserId, cancellationToken);
 
         var persons = await context.Person
             .AsNoTracking()

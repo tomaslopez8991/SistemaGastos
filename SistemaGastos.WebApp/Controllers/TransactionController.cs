@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SistemaGastos.Application.DTOs;
@@ -18,9 +18,11 @@ public class TransactionController(IMediator mediator, ICurrentUserService curre
     [HttpGet]
     [Route("")]
     [Route("Index")]
+    [Route("/Transaction")]
+    [Route("/Transaction/Index")]
     public IActionResult Index()
     {
-        return View();
+        return RedirectToAction("Index", "TmpTransaction", new { view = "list" });
     }
 
     [HttpGet("Create")]
@@ -186,7 +188,7 @@ public class TransactionController(IMediator mediator, ICurrentUserService curre
                 }
                 catch (Exception ex)
                 {
-                    errors.Add($"Fila {created + 1}: {ex.Message}");
+                    errors.Add($"Fila {created + 1}: {SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex)}");
                 }
             }
 
@@ -205,7 +207,7 @@ public class TransactionController(IMediator mediator, ICurrentUserService curre
         }
         catch (Exception ex)
         {
-            return StatusCode(500, Response<object>.Fail($"Error del servidor: {ex.Message}"));
+            return StatusCode(500, Response<object>.Fail($"Error del servidor: {SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex)}"));
         }
     }
 

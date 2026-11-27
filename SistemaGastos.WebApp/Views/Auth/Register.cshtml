@@ -1,4 +1,4 @@
-﻿@model SistemaGastos.Domain.Models.Login
+@model SistemaGastos.Domain.Models.Login
 @Html.AntiForgeryToken()
 @{
     ViewData["Title"] = "Crear Cuenta";
@@ -60,7 +60,7 @@
                     <label class="form-label text-white-50 small fw-bold">CONTRASEÑA</label>
                     <div class="input-group">
                         <span class="input-group-text"><i class="fa-solid fa-lock"></i></span>
-                        <input asp-for="Password" type="password" class="form-control" id="updatePass" placeholder="Mínimo 6 caracteres" required />
+                        <input asp-for="Password" type="password" class="form-control" id="updatePass" placeholder="Entre 12 y 128 caracteres" minlength="12" maxlength="128" required />
                     </div>
                     <span asp-validation-for="Password" class="text-danger small"></span>
                 </div>

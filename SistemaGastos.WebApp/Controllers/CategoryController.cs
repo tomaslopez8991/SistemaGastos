@@ -20,6 +20,7 @@ public class CategoryController(IMediator mediator, ILogger<CategoryController> 
     }
 
     [HttpGet]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> GetCategoryForm(int? id)
     {
         if (id.HasValue)
@@ -39,6 +40,7 @@ public class CategoryController(IMediator mediator, ILogger<CategoryController> 
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Save([FromBody] SaveCategoryDto dto)
     {
         if (!ModelState.IsValid)
@@ -63,11 +65,11 @@ public class CategoryController(IMediator mediator, ILogger<CategoryController> 
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { success = false, message = ex.Message });
+            return BadRequest(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) });
         }
         catch (KeyNotFoundException ex)
         {
-            return NotFound(new { success = false, message = ex.Message });
+            return NotFound(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) });
         }
         catch (Exception ex)
         {
@@ -79,6 +81,7 @@ public class CategoryController(IMediator mediator, ILogger<CategoryController> 
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(int id)
     {
         try
@@ -88,11 +91,11 @@ public class CategoryController(IMediator mediator, ILogger<CategoryController> 
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { success = false, message = ex.Message });
+            return BadRequest(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) });
         }
         catch (KeyNotFoundException ex)
         {
-            return NotFound(new { success = false, message = ex.Message });
+            return NotFound(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) });
         }
         catch (Exception ex)
         {

@@ -14,6 +14,7 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
     public async Task RunAccrualAsync(CancellationToken cancellationToken = default)
     {
         var settings = await context.AccountInterestSetting
+            .Include(s => s.Account)
             .Where(s => s.Enabled)
             .ToListAsync(cancellationToken);
 
@@ -46,6 +47,23 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
                     await BuildAndSaveLogsAsync(setting, fromDate, yesterday, null, 0, 0m, cancellationToken);
                 }
 
+                // Al cambiar de mes, el último día del anterior aún no existía en el log.
+                // Completar ese período antes de liquidarlo, sin sumar el devengado del mes actual.
+                var previousMonth = currentMonthStart.AddMonths(-1);
+                var previousStart = setting.CreatedAt.Date > previousMonth ? setting.CreatedAt.Date : previousMonth;
+                var previousEnd = currentMonthStart.AddDays(-1);
+                if (previousStart <= previousEnd)
+                {
+                    var previousLogs = await context.AccountInterestDailyLog
+                        .Where(l => l.AccountID == setting.AccountID && l.Date >= previousStart && l.Date <= previousEnd)
+                        .ToListAsync(cancellationToken);
+                    if (previousLogs.Select(l => l.Date.Date).Distinct().Count() != (previousEnd - previousStart).Days + 1)
+                    {
+                        context.AccountInterestDailyLog.RemoveRange(previousLogs);
+                        await context.SaveChangesAsync(cancellationToken);
+                        await BuildAndSaveLogsAsync(setting, previousStart, previousEnd, null, 0, 0m, cancellationToken);
+                    }
+                }
                 await CreateMonthlyChargesIfDueAsync(setting, cancellationToken);
                 await SyncCurrentMonthExpenseAsync(setting, cancellationToken);
             }
@@ -59,6 +77,7 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
     public async Task RecalculateAsync(int userId, CancellationToken cancellationToken = default)
     {
         var settings = await context.AccountInterestSetting
+            .Include(s => s.Account)
             .Where(s => s.Enabled && s.UserID == userId)
             .ToListAsync(cancellationToken);
 
@@ -95,26 +114,22 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
 
     public async Task<decimal> GetTotalAccruedInterestAsync(int userId, CancellationToken cancellationToken = default)
     {
-        var accountIds = await context.AccountInterestSetting
+        var settings = await context.AccountInterestSetting
+            .Include(s => s.Account)
             .Where(s => s.Enabled && s.UserID == userId)
-            .Select(s => s.AccountID)
             .ToListAsync(cancellationToken);
+        var accountIds = settings.Select(s => s.AccountID).ToList();
 
         if (accountIds.Count == 0) return 0m;
 
-        decimal total = 0m;
-
-        foreach (var accountId in accountIds)
-        {
-            var lastLog = await context.AccountInterestDailyLog
-                .Where(l => l.AccountID == accountId)
-                .OrderByDescending(l => l.Date)
-                .FirstOrDefaultAsync(cancellationToken);
-
-            if (lastLog != null) total += lastLog.CumulativeInterest;
-        }
-
-        return total;
+        var monthStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        var monthEnd = monthStart.AddMonths(1);
+        var logs = await context.AccountInterestDailyLog
+            .Where(l => accountIds.Contains(l.AccountID) && l.Date >= monthStart && l.Date < monthEnd
+                && l.Date < DateTime.Today)
+            .ToListAsync(cancellationToken);
+        var byAccount = settings.ToDictionary(s => s.AccountID);
+        return logs.Sum(l => byAccount[l.AccountID].LimitRecordedDailyInterest(l.Balance, l.DailyInterest, byAccount[l.AccountID].Account.Currency));
     }
 
     /// <summary>
@@ -180,9 +195,7 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
 
             // Interés de un día sobre el saldo al cierre. DayCounter es informativo;
             // multiplicarlo aquí y volver a acumular produciría interés triangular.
-            var dailyInterest = balance < 0
-                ? Math.Round(Math.Abs(balance) * setting.InterestRate / 365m, 2)
-                : 0m;
+            var dailyInterest = setting.CalculateDailyInterest(balance, account.Currency);
 
             cumulativeInterest += dailyInterest;
 
@@ -206,7 +219,6 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
     private async Task CreateMonthlyChargesIfDueAsync(AccountInterestSetting setting, CancellationToken cancellationToken)
     {
         var today = DateTime.Today;
-        if (today.Day < 7) return;
 
         var monthCursor = new DateTime(setting.CreatedAt.Year, setting.CreatedAt.Month, 1);
         var currentMonthStart = new DateTime(today.Year, today.Month, 1);
@@ -219,13 +231,23 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
             var monthlyCharge = await context.AccountInterestMonthlyCharge
                 .FirstOrDefaultAsync(c => c.AccountID == setting.AccountID && c.Year == year && c.Month == month, cancellationToken);
 
+            // A recorded monthly liquidation is authoritative, including its taxes. Do not recreate siblings using recalculated historical rates.
+            if(monthlyCharge?.TransactionID is int settledId) {
+                var recorded=await context.Transaction.AsNoTracking().FirstOrDefaultAsync(t=>t.ID==settledId
+                    && t.AccountID==setting.AccountID,cancellationToken);
+                if(recorded!=null && InterestExpenseHelper.IsBundledLiquidation(recorded.Amount,monthlyCharge.TotalInterest,recorded.Description)) {
+                    monthCursor=monthCursor.AddMonths(1);
+                    continue;
+                }
+            }
+
             var monthLogs = await context.AccountInterestDailyLog
                 .Where(l => l.AccountID == setting.AccountID && l.Date.Year == year && l.Date.Month == month)
                 .Select(l => new { l.DailyInterest, l.Balance })
                 .ToListAsync(cancellationToken);
-            var totalInterest = monthlyCharge?.TotalInterest ?? monthLogs.Sum(l => l.DailyInterest);
+            var totalInterest = monthLogs.Count > 0 ? monthLogs.Sum(l => setting.LimitRecordedDailyInterest(l.Balance, l.DailyInterest, setting.Account.Currency)) : monthlyCharge?.TotalInterest ?? 0m;
             var stampTax = setting.ApplyStampTax
-                ? Math.Round(monthLogs.Where(l => l.Balance < 0).Sum(l => Math.Abs(l.Balance))
+                ? Math.Round(monthLogs.Sum(l => setting.GetChargeableOverdraft(l.Balance, setting.Account.Currency))
                     * setting.StampTaxAnnualRate / 365m, 2)
                 : 0m;
             var vat = setting.ApplyVat
@@ -279,6 +301,9 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
                     {
                         fixedExpense.Active = true;
                         fixedExpense.Name = expenseName;
+                        if (monthCursor == currentMonthStart.AddMonths(-1) && !fixedExpense.LastGeneratedDate.HasValue
+                            && !await context.Transaction.AnyAsync(t => t.FixedExpenseID == fixedExpense.ID, cancellationToken))
+                            fixedExpense.Amount = totalInterest;
                     }
 
                     await EnsureFinalTaxExpenseAsync(
@@ -301,6 +326,9 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
                     }
                 }
             }
+
+            if (monthlyCharge != null && !monthlyCharge.TransactionID.HasValue)
+                monthlyCharge.TotalInterest = totalInterest;
 
             if (monthlyCharge == null)
             {
@@ -334,12 +362,12 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
                      && l.Date.Month == today.Month)
             .OrderBy(l => l.Date)
             .ToListAsync(cancellationToken);
-        var accruedInterest = currentLogs.LastOrDefault()?.CumulativeInterest ?? 0m;
+        var accruedInterest = currentLogs.Sum(l => setting.LimitRecordedDailyInterest(l.Balance, l.DailyInterest, setting.Account.Currency));
         var accruedVat = setting.ApplyVat
             ? Math.Round(accruedInterest * setting.VatRate, 2)
             : 0m;
         var accruedStampTax = setting.ApplyStampTax
-            ? Math.Round(currentLogs.Where(l => l.Balance < 0).Sum(l => Math.Abs(l.Balance))
+            ? Math.Round(currentLogs.Sum(l => setting.GetChargeableOverdraft(l.Balance, setting.Account.Currency))
                 * setting.StampTaxAnnualRate / 365m, 2)
             : 0m;
 
@@ -417,6 +445,10 @@ public class AccountInterestService(IApplicationDbContext context) : IAccountInt
         {
             expense.Active = true;
             expense.Name = name;
+            var currentMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+            if (chargeMonth == currentMonth && !expense.LastGeneratedDate.HasValue
+                && !await context.Transaction.AnyAsync(t => t.FixedExpenseID == expense.ID, cancellationToken))
+                expense.Amount = amount;
             return;
         }
 

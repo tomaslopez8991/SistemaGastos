@@ -1,0 +1,24 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('SistemaGastos.WebApp/wwwroot/js/FixedExpense.js','utf8').replaceAll('\r\n','\n');
+let message='',ajax=async()=>({success:true,data:55});
+const $=()=>({val:()=> 'token'});$.ajax=(...args)=>ajax(...args);
+const ctx=vm.createContext({$,urls:{save:'/FixedExpense/Save'},Swal:{showValidationMessage:text=>message=text}});
+const saveStart=source.indexOf('    function expenseSaveError('),saveEnd=source.lastIndexOf('})();');
+vm.runInContext(source.slice(saveStart,saveEnd),ctx);
+(async()=>{
+ ajax=async()=>{throw {status:400,responseJSON:{message:'Errores de validación detectados.',errors:[{field:'StartDate',error:'La primera cuota debe coincidir con el día mensual de vencimiento.'}]}}};
+ assert.equal(await vm.runInContext('saveExpense({Name:"Préstamo",Amount:100})',ctx),false);assert.match(message,/primera cuota/);
+ ajax=async()=>{throw {status:400,responseJSON:{message:'Errores de validación detectados.',errors:[],detail:'Las cuotas pagadas no se modifican desde la edición. | '}}};
+ assert.equal(await vm.runInContext('saveExpense({Name:"Préstamo",Amount:100})',ctx),false);assert.match(message,/cuotas pagadas/);
+ ajax=async()=>({success:true,data:55});assert.equal((await vm.runInContext('saveExpense({Name:"Préstamo",Amount:100})',ctx)).success,true);
+ console.log('PASS HTTP400 field/domain errors remain inline and a corrected retry can succeed');
+ const values={'#ID':'55','#Name':'Préstamo MP','#Amount':'285000','#PaymentDay':'1','#StartDate':'2026-12-02','#fe-loan-total':'12','#fe-loan-remaining':'8','#fe-loan-principal':'2200000','#fe-loan-payoff':'','#fe-loan-quote':'','#CategoryID':'26','#AccountID':'1','#Currency':'ARS','#PersonID':'','#LogoUrl':''};
+ let linked=true,payload;
+ const form={find:id=>({val:()=>values[id]??'',is:()=>id==='#fe-loan-mode',data:()=>linked})};
+ const modal=vm.createContext({$:()=>form,activeYear:2026,activeMonth:12,distributionPanel:null,Swal:{showValidationMessage:text=>message=text},saveExpense:async p=>{payload=p;return {success:true}}});
+ const start=source.indexOf('preConfirm: async () => {\n                    const form'),end=source.indexOf('\n            }).then(async',start);
+ const confirm=vm.runInContext('('+source.slice(start+'preConfirm: '.length,end).trim()+')',modal);
+ await confirm();assert.equal(payload.StartDate,'2026-12-02');assert.equal(payload.PaymentDay,1);assert.equal(payload.Amount,285000);
+ linked=false;values['#ID']='0';await confirm();assert.equal(payload.StartDate,'2026-12-01');
+ console.log('PASS Editing a linked loan preserves its base first-due date while new loan creation still aligns the bank schedule');
+})().catch(e=>{console.error(e);process.exitCode=1});

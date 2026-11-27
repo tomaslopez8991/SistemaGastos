@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using AutoMapper;
 using AutoMapper.QueryableExtensions; // Importante para ProjectTo
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +17,7 @@ public class GetCreditCardTransactionsHandler(IApplicationDbContext context, ICu
         if (user.UserId == null) return new CreditCardTransactionSearchResultDto([], 0, new(0, 0, 0, 0, 0, 0));
 
         // 1. Consulta Base (Filtrada por ID de usuario, más seguro que Username)
-        var query = context.CreditCardTransaction
+        var query = context.CreditCardTransaction.AsNoTracking()
             .Include(t => t.Category)
             .Include(t => t.Account)
             .Include(t => t.SharedWith).ThenInclude(s => s.Person)
@@ -36,12 +36,17 @@ public class GetCreditCardTransactionsHandler(IApplicationDbContext context, ICu
                 t.Account.Currency.Contains(k));
         }
 
+        if (request.AccountID.HasValue)
+            query = query.Where(t => t.AccountID == request.AccountID.Value);
+
         if (request.CategoryID.HasValue)
             query = query.Where(t => t.CategoryID == request.CategoryID.Value);
         else if (!string.IsNullOrWhiteSpace(request.CategoryName))
             query = query.Where(t => t.Category.Name == request.CategoryName);
 
-        if (request.PersonID.HasValue)
+        if (request.PersonID == 0)
+            query = query.Where(t => t.SharedWith.Sum(s => (decimal?)s.Percentage) == null || t.SharedWith.Sum(s => s.Percentage) < 100);
+        else if (request.PersonID.HasValue)
             query = query.Where(t => t.SharedWith.Any(s => s.PersonID == request.PersonID.Value));
         if (request.Installments.HasValue)
             query = query.Where(t => (t.Installments ?? 1) == request.Installments.Value);
@@ -55,13 +60,12 @@ public class GetCreditCardTransactionsHandler(IApplicationDbContext context, ICu
         // 3. Contar Total (Para la paginación)
         var total = await query.CountAsync(cancellationToken);
 
-        var totalsByType = await query
-            .GroupBy(t => new { t.Fixed, t.Account.Currency })
-            .Select(g => new { g.Key.Fixed, g.Key.Currency, Total = g.Sum(t => t.Amount) })
-            .ToListAsync(cancellationToken);
-
-        decimal Total(bool fixedValue, string currency) =>
-            totalsByType.FirstOrDefault(x => x.Fixed == fixedValue && x.Currency == currency)?.Total ?? 0m;
+        var matching = await query.ToListAsync(cancellationToken);
+        decimal Share(SistemaGastos.Domain.Models.CreditCardTransaction t) => request.PersonID == 0
+            ? Math.Max(0, 100 - t.SharedWith.Sum(s => s.Percentage)) / 100m
+            : request.PersonID.HasValue ? t.SharedWith.Where(s => s.PersonID == request.PersonID).Sum(s => s.Percentage) / 100m : 1m;
+        decimal Total(bool fixedValue, string currency) => matching.Where(t => t.Fixed == fixedValue && t.Account.Currency == currency)
+            .Sum(t => Math.Round(t.Amount * Share(t), 2));
         var totals = new CreditCardTotalsDto(
             Total(false, "ARS") + Total(true, "ARS"),
             Total(false, "USD") + Total(true, "USD"),
@@ -79,7 +83,9 @@ public class GetCreditCardTransactionsHandler(IApplicationDbContext context, ICu
             {
                 ID = t.ID,
                 Description = t.Description,
-                Amount = t.Amount,
+                Amount = request.PersonID == 0
+                    ? Math.Round(t.Amount * (100 - (t.SharedWith.Sum(s => (decimal?)s.Percentage) ?? 0)) / 100m, 2)
+                    : request.PersonID.HasValue ? Math.Round(t.Amount * t.SharedWith.Where(s => s.PersonID == request.PersonID).Sum(s => s.Percentage) / 100m, 2) : t.Amount,
                 TransactionDate = t.TransactionDate,
                 CategoryName = t.Category.Name,
                 AccountName = t.Account.Name,

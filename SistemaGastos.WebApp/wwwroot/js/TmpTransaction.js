@@ -24,6 +24,7 @@
     let activeMonthKey = null;
 
     // ── Inicialización ────────────────────────────────────────
+    let balancesVersion = 0;
     init();
 
     function init() {
@@ -34,7 +35,12 @@
 
     // ── Carga de balances y renderizado del carrusel ──────────
     function loadBalances() {
-        $.get(urls.balances, { year: currentYear }, function (response) {
+        const version = ++balancesVersion;
+        window.planningLoads.schedule('balances', () => loadBalancesNow(version));
+    }
+    function loadBalancesNow(version) {
+        return $.get(urls.balances, { year: currentYear }, function (response) {
+            if (version !== balancesVersion) return;
             if (!response.success || !response.data) {
                 $carousel.html('<div class="alert alert-danger w-100 small py-2">Error cargando datos.</div>');
                 return;
@@ -81,6 +87,7 @@
             notifyTabModules(year, month);
 
         }).fail(function (xhr) {
+            if (version !== balancesVersion) return;
             console.error('Error GetBalances:', xhr);
             Swal.fire('Error', 'No se pudieron cargar los balances mensuales', 'error');
         });
@@ -147,6 +154,8 @@
     };
 
     function notifyTabModules(year, month) {
+        document.dispatchEvent(new CustomEvent("planning:month-changed", {detail:{year:Number(year),month:Number(month)}}));
+        window.cargarDeudas?.();
         if (typeof window.cargarPresupuestos === 'function')   window.cargarPresupuestos(year, month);
         if (typeof window.cargarGastosFijos === 'function')    window.cargarGastosFijos(year, month);
         if (typeof window.cargarIngresosFijos === 'function')  window.cargarIngresosFijos(year, month);
@@ -311,6 +320,13 @@
     function abrirModal(id, fechaISO) {
         let url = urls.form;
         if (id) url += '?id=' + id;
+        else {
+            const key = fechaISO?.slice(0, 7) || $('.month-card-slim.active').data('key');
+            if (key) {
+                const [year, month] = String(key).split('-').map(Number);
+                url += `?year=${year}&month=${month}`;
+            }
+        }
 
         let distributionPanel = null;
 
@@ -332,9 +348,47 @@
                     const $btnAll = $(popup).find('#btnSelectAllMonths');
                     const $btnClear = $(popup).find('#btnClearMonths');
 
+                    const $loan = $(popup).find('#checkLoan');
+                    const updateLoan = () => {
+                        const enabled = $loan.is(':checked');
+                        $(popup).find('#loan-fields').prop('hidden', !enabled);
+                        $(popup).find('.tmp-recurrence-box, .tmp-distribution-box').toggle(!enabled);
+                        if (enabled) {
+                            $check.prop('checked', false).trigger('change');
+                            $(popup).find('#checkDistribuir').prop('checked', false).trigger('change');
+                        }
+                        const amount = Number($(popup).find('#Transaction_Amount').val());
+                        const remaining = Number($(popup).find('#Loan_Remaining').val());
+                        const total = Number($(popup).find('#Loan_Total').val());
+                        $(popup).find('#loan-preview').text(remaining > 0 && total >= remaining
+                            ? (total - remaining) + ' cuotas ya pagadas · suma de cuotas pendientes: ' + (amount * remaining).toLocaleString('es-AR', { maximumFractionDigits: 2 })
+                            : 'Completá las cuotas totales y pendientes.');
+                        $(popup).find('label[for="Transaction_Amount"]').text(enabled ? 'Importe de cada cuota' : 'Monto');
+                        $(popup).find('label[for="Transaction_DateTransaction"]').text(enabled ? 'Fecha de la primera cuota pendiente' : 'Mes de impacto');
+                    };
+                    if ($loan.data('linked') === true) $loan.prop('disabled', true);
+                    $loan.on('change', updateLoan);
+                    $(popup).find('#Loan_DueDay').on('change', function () {
+                        const dateInput = $(popup).find('#Transaction_DateTransaction');
+                        const parts = dateInput.val()?.split('-');
+                        const dueDay = Number(this.value);
+                        if (parts?.length === 3 && dueDay >= 1 && dueDay <= 31) {
+                            const day = Math.min(dueDay, new Date(Number(parts[0]), Number(parts[1]), 0).getDate());
+                            dateInput.val(parts[0] + '-' + parts[1] + '-' + String(day).padStart(2, '0')).trigger('change');
+                        }
+                    });
+                    $(popup).find('#Loan_Remaining, #Loan_Total, #Transaction_Amount').on('input', updateLoan);
+                    $(popup).find('#Transaction_CategoryID').on('change', function () {
+                        const category = $(this).find('option:selected').text().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                        if (category.includes('prestamo')) $loan.prop('checked', true);
+                        updateLoan();
+                    });
+                    $(popup).find('#Transaction_CategoryID').trigger('change');
+
                     // Pre-rellenar fecha si viene del panel de día
                     if (fechaISO && !id) {
                         $(popup).find('#Transaction_DateTransaction').val(fechaISO);
+                        $(popup).find('#Loan_DueDay').val(Number(fechaISO.slice(8, 10)));
                     }
 
                     // ── Conversión USD ──────────────────────────────────
@@ -362,11 +416,11 @@
                     $(popup).find('#Transaction_Amount').on('input', updateCurrencyUI);
                     updateCurrencyUI();
 
-                    if ($check.is(':checked')) { $panel.show(); $bloque.hide(); }
+                    if ($check.is(':checked')) { $panel.show(); }
 
                     $check.on('change', function () {
                         if (this.checked) {
-                            $panel.slideDown(); $bloque.slideUp();
+                            $panel.slideDown(); $bloque.show();
                         } else {
                             $panel.slideUp(); $bloque.slideDown();
                             $selMeses.find('option').prop('selected', false);
@@ -424,12 +478,27 @@
                         initialExcludedDays
                     });
 
-                    $(popup).find('#Transaction_DateTransaction').on('change', () => distributionPanel.refresh());
+                    $(popup).find('#Transaction_DateTransaction').on('change', function () {
+                        distributionPanel.refresh();
+                        const parts = this.value?.split('-');
+                        if (parts?.length === 3) {
+                            const day = Number(parts[2]);
+                            const last = new Date(Number(parts[0]), Number(parts[1]), 0).getDate();
+                            const anchor = Number($(popup).find('#Loan_DueDay').val());
+                            if (!(day === last && anchor > last)) $(popup).find('#Loan_DueDay').val(day);
+                        }
+                    });
+                    updateLoan();
                 },
 
                 preConfirm: () => {
                     const form = $('#form-planning');
-                    const esRecurrente = form.find('#checkRecurrente').is(':checked');
+                    const isLoan = form.find('#checkLoan').is(':checked');
+                    const selectedCategory = form.find('#Transaction_CategoryID option:selected').text().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                    if (!isLoan && selectedCategory.includes('prestamo')) {
+                        Swal.showValidationMessage('Cargá el préstamo desde Gastos fijos para gestionar sus cuotas y cancelación.'); return false;
+                    }
+                    const esRecurrente = !isLoan && form.find('#checkRecurrente').is(':checked');
 
                     const mesesSeleccionados = esRecurrente
                         ? Array.from(form.find('#selectMeses')[0]?.selectedOptions || []).map(o => o.value)
@@ -439,6 +508,19 @@
                         ? distributionPanel.getValues()
                         : { distributionEndDay: null, excludedDays: null };
 
+                    if (isLoan) {
+                        const total = Number(form.find('#Loan_Total').val());
+                        const remaining = Number(form.find('#Loan_Remaining').val());
+                        const principal = Number(form.find('#Loan_Principal').val());
+                        const payoff = form.find('#Loan_Payoff').val();
+                        const quoteDate = form.find('#Loan_QuoteDate').val();
+                        if (!(principal > 0) || !Number.isInteger(total) || total < 1 || total > 600 || !Number.isInteger(remaining) || remaining < 1 || remaining > total) {
+                            Swal.showValidationMessage('Revisá el capital, las cuotas totales y las pendientes.'); return false;
+                        }
+                        if (Boolean(payoff) !== Boolean(quoteDate) || (payoff && Number(payoff) <= 0)) {
+                            Swal.showValidationMessage('Completá juntos el importe y la fecha de cancelación, o dejá ambos vacíos.'); return false;
+                        }
+                    }
                     return {
                         ID: parseInt(form.find('#Transaction_ID').val()) || 0,
                         Description: form.find('#Transaction_Description').val()?.trim(),
@@ -450,8 +532,16 @@
                         DateTransaction: form.find('#Transaction_DateTransaction').val() || null,
                         EsRecurrente: esRecurrente,
                         MesesSeleccionados: mesesSeleccionados,
-                        DistributionEndDay: dist.distributionEndDay,
-                        ExcludedDays: dist.excludedDays
+                        Loan: isLoan ? {
+                            PaymentDay: Number(form.find('#Loan_DueDay').val()) || null,
+                            OriginalPrincipal: Number(form.find('#Loan_Principal').val()),
+                            TotalInstallments: Number(form.find('#Loan_Total').val()),
+                            RemainingInstallments: Number(form.find('#Loan_Remaining').val()),
+                            PayoffAmount: form.find('#Loan_Payoff').val() ? Number(form.find('#Loan_Payoff').val()) : null,
+                            PayoffQuoteDate: form.find('#Loan_QuoteDate').val() || null
+                        } : null,
+                        DistributionEndDay: isLoan ? null : dist.distributionEndDay,
+                        ExcludedDays: isLoan ? null : dist.excludedDays
                     };
                 }
             }).then((res) => {

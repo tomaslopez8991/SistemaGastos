@@ -7,5 +7,6 @@ public record RegisterPersonPaymentCommand(
     int UserID,
     int AccountID,
     decimal Amount,
-    int? CreditCardTransactionID = null
+    int? CreditCardTransactionID = null,
+    string? CollectionYearMonth = null
 ) : IRequest<bool>;

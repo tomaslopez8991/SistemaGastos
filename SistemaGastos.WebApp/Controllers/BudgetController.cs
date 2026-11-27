@@ -9,7 +9,7 @@ namespace SistemaGastos.Controllers;
 [Authorize]
 public class BudgetController(IMediator mediator, ICurrentUserService currentUser) : Controller
 {
-    public async Task<IActionResult> GetBudgetTab(int month, int year)
+    public async Task<IActionResult> GetBudgetTab(int month, int year, bool compact = false)
     {
         var userId = currentUser.UserId ?? 0;
         if (userId == 0) return RedirectToAction("Index", "Login");
@@ -18,8 +18,8 @@ public class BudgetController(IMediator mediator, ICurrentUserService currentUse
         ViewBag.CurrentYear = year;
         ViewBag.DateLabel = new DateTime(year, month, 1).ToString("MMMM yyyy").ToUpper();
 
-        var model = await mediator.Send(new GetBudgetTabQuery(userId, month, year));
-        return PartialView("_BudgetCards", model);
+        var model = await mediator.Send(new GetBudgetTabQuery(userId, month, year, IncludeInformationalCategories: !compact));
+        return PartialView(compact ? "_BudgetCalendarSummary" : "_BudgetCards", model);
     }
 
     [HttpGet]
@@ -29,6 +29,7 @@ public class BudgetController(IMediator mediator, ICurrentUserService currentUse
         int y = year ?? DateTime.Now.Year;
 
         var result = await mediator.Send(new GetBudgetFormQuery(id, m, y));
+        if (id.HasValue && result.BudgetData == null) return NotFound();
 
         ViewBag.Categories = result.Categories
             .Select(c => new SelectListItem { Value = c.ID.ToString(), Text = c.Name })
@@ -54,12 +55,12 @@ public class BudgetController(IMediator mediator, ICurrentUserService currentUse
             var userId = currentUser.UserId ?? 0;
             if (userId == 0) return Json(new { success = false, message = "La sesión ha expirado." });
 
-            await mediator.Send(new SaveBudgetCommand(dto, userId));
-            return Json(new { success = true });
+            var saved = await mediator.Send(new SaveBudgetCommand(dto, userId));
+            return Json(new { success = saved, message = saved ? "Guardado" : "No se encontró el presupuesto." });
         }
         catch (InvalidOperationException ex)
         {
-            return Json(new { success = false, message = ex.Message });
+            return Json(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) });
         }
         catch
         {
@@ -68,10 +69,12 @@ public class BudgetController(IMediator mediator, ICurrentUserService currentUse
     }
 
     [HttpPost]
-    public async Task<IActionResult> Delete([FromBody] int id)
+    public async Task<IActionResult> Delete([FromBody] DeleteBudgetDto dto)
     {
-        await mediator.Send(new DeleteBudgetCommand(id));
-        return Json(new { success = true });
+        var userId = currentUser.UserId ?? 0;
+        if (userId == 0) return Unauthorized();
+        var deleted = await mediator.Send(new DeleteBudgetCommand(dto.ID, userId, dto.PeriodMonth, dto.PeriodYear));
+        return Json(new { success = deleted, message = deleted ? "Eliminado" : "El presupuesto no pertenece al mes seleccionado o ya no existe." });
     }
 
     [HttpPost]
@@ -84,6 +87,20 @@ public class BudgetController(IMediator mediator, ICurrentUserService currentUse
         return result
             ? Json(new { success = true })
             : Json(new { success = false, message = "No hay nada que copiar del mes anterior." });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetCalendar(int year, int month)
+    {
+        var userId = currentUser.UserId ?? 0;
+        if (userId == 0) return Unauthorized();
+        if (year < 1900 || year > 9998 || month is < 1 or > 12) return BadRequest();
+        var budgets = await mediator.Send(new GetBudgetTabQuery(userId, month, year));
+        return Json(new { year, month, budgets = budgets.Select(b => new {
+            id = b.ID, categoryName = b.CategoryName, limit = b.Limit, spent = b.Spent,
+            remaining = b.Remaining, percentage = b.PercentageVisual, distributionMode = b.DistributionMode,
+            dailyAvailable = b.DailyAvailable
+        }) });
     }
 
     [HttpGet]

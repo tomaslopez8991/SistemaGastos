@@ -59,7 +59,10 @@
         </div>
     </div>
 
+    <div class="form-check mb-3"><input asp-for="IsStatementCharge" class="form-check-input" type="checkbox"/><label asp-for="IsStatementCharge" class="form-check-label">Cargo, comisión o impuesto del resumen (100% en el mínimo)</label></div>
+    <div class="form-check mb-3"><input asp-for="IsCashAdvance" class="form-check-input" type="checkbox"/><label asp-for="IsCashAdvance" class="form-check-label">Adelanto de efectivo (se incluye íntegramente en el mínimo)</label></div>
     @* ── Cuotas ────────────────────────────────────────────── *@
+    <p class="small text-body-secondary">Ingresá el importe de cuota con los intereses y comisiones de la compra ya incluidos. La proyección sólo agrega financiación si queda saldo del resumen sin pagar.</p>
     <div id="section-installments" class="cc-installments-box mb-3">
         <div class="cc-installments-label">
             <i class="fas fa-calendar-alt me-1"></i>Cuotas
@@ -94,12 +97,13 @@
         </label>
     </div>
 
+    <div class="form-check mt-3"><input type="checkbox" id="cc-divide-installments" class="form-check-input" /><label for="cc-divide-installments" class="form-check-label">El importe ingresado es el total: dividirlo por la cantidad de cuotas</label><small class="d-block text-muted">Sin marcar, se guarda el importe de cada cuota. Modificar las cuotas conserva ese importe; marcando la opción se conserva el total ingresado y se recalcula la cuota.</small></div>
     @* ── Compartido con ────────────────────────────────────────── *@
     @if (hasPersons)
     {
         <div class="mt-3" id="section-compartido-con">
             <label class="cc-label mb-2">
-                <i class="fa-solid fa-user-group me-1"></i>Compartido con
+                <i class="fa-solid fa-user-group me-1"></i>Persona y porcentaje asociado
             </label>
             <div id="shared-persons-list" class="d-flex flex-column gap-2"></div>
             <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="btn-add-shared-person">

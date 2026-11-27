@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations.Schema;
+﻿using System.ComponentModel.DataAnnotations.Schema;
 
 namespace SistemaGastos.Domain.Models;
 
@@ -29,6 +29,13 @@ public class FixedIncome
     /// <summary>Persona asociada cuando el ingreso fue generado desde el cierre de cuentas.</summary>
     public int? PersonID { get; set; }
     /// <summary>Mes único al que pertenece el cobro automático (YYYY-MM).</summary>
+    public string? StatementYearMonth { get; set; }
+    public DateTime? StatementClosingDate { get; set; }
+    public string? StatementConsolidationDetails { get; set; }
+    public decimal? PersonDiscountGrossAmount { get; set; }
+    public decimal PersonDiscountAmount { get; set; }
+    public string? PersonDiscountDetails { get; set; }
+
     public string? CollectionYearMonth { get; set; }
 
     /// <summary>Día del mes (1-31) hasta el cual se reparte el monto. Null = sin distribución.</summary>

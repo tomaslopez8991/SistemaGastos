@@ -1,0 +1,17 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('SistemaGastos.WebApp/wwwroot/js/CreditCardSimulation.js','utf8').replaceAll("\r\n","\n");
+const start=source.indexOf('    function render(result)'),end=source.indexOf('    window.openCreditCardSimulation',start);
+const money=new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'});
+const ctx=vm.createContext({money,usd:new Intl.NumberFormat('es-AR',{style:'currency',currency:'USD'}),selectedMode:'Personalizado',esc:x=>String(x??'').replaceAll('<','&lt;').replaceAll('>','&gt;')});
+vm.runInContext(source.slice(start,end),ctx);
+const row={month:'2026-12',dueDate:'2026-12-11',openingUnpaidArs:5023439.07,convertedUsd:83715,purchasesArs:1363230.16,purchasesUsd:49.85,hypotheticalInstallment:703843.71,interest:316878.54,penalty:0,vat:66544.49,stamp:0,perceptions:0,totalArsEquivalent:6968582.26,minimum:1028582.26,paid:100000,remainingArs:6793807.26,remainingUsd:49.85,excess:1028582.26};
+ctx.data={notice:'Estimación <img src=x>',initialRemainingArs:5023439.07,initialRemainingUsd:55.81,currentMinimum:3370500,exchangeRate:1500,scenarios:['Mínimo','Personalizado','Total'].map(name=>({name,initialPayment:name==='Total'?9307154.07:4200000,months:Array.from({length:6},(_,i)=>({...row,month:`2027-0${i+1}`}))}))};
+const html=vm.runInContext('render(data)',ctx);
+assert.equal((html.match(/<tr class=/g)||[]).length,6);assert.equal((html.match(/cc-sim-scenario/g)||[]).length,3);
+assert.match(html,/5\.023\.439,07/);assert.match(html,/cuota hipotética/);assert.match(html,/pago inferior al mínimo/);assert.doesNotMatch(html,/<img src=x>/);
+const values={};const elements=new Map();const get=id=>{if(!elements.has(id))elements.set(id,{value:'',checked:false});return elements.get(id)};let calculated=false;
+const callback=source.slice(source.indexOf("()=>{const values={CurrentArs:"),source.indexOf(";\n                    popup.addEventListener"));
+vm.runInNewContext('('+callback.slice(0,-1)+')()', {get,calculate:()=>{calculated=true}});
+assert.equal(get('cc-sim-NextPurchasesArs').value,1363230.16);assert.equal(get('cc-sim-NewInstallment').value,703843.71);assert.equal(get('cc-sim-included').checked,true);assert.equal(get('cc-sim-isolated').checked,true);assert.equal(calculated,true);
+fs.writeFileSync('.dotnet-codex/card-simulation-fragment.html',html);
+console.log('PASS Simulator renders six summaries, compares scenarios, flags insufficient payments, escapes text and isolates the reference quota already included');

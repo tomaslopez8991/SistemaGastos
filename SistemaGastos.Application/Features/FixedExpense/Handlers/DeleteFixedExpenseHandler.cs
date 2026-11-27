@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.Features.FixedExpense.Commands;
 using SistemaGastos.Application.Interfaces;
@@ -19,6 +19,8 @@ public class DeleteFixedExpenseHandler(IApplicationDbContext context)
 
         if (InterestExpenseHelper.IsLiveAccrual(expense, DateTime.Today))
             throw new InvalidOperationException("El interés del mes en curso todavía se calcula diariamente y no puede eliminarse.");
+
+        if (expense.LoanID.HasValue) throw new FluentValidation.ValidationException("Gestioná las cuotas desde el préstamo: editar plan, pagar cuota o cancelar. No se pausa ni elimina como gasto indefinido.");
 
         // Las FK de movimientos e historial son NO ACTION para preservar el registro
         // contable. Desvinculamos los movimientos y quitamos sólo los metadatos que

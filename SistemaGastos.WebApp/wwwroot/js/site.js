@@ -4,6 +4,31 @@
 
 window.sidebarResizeTimer = window.sidebarResizeTimer || null;
 
+function syncSidebarPresentation() {
+    const isDesktop = window.innerWidth > 992;
+    const isToggled = $('#wrapper').hasClass('toggled');
+    $('#menu-toggle').attr({
+        'aria-expanded': String(!isToggled),
+        'aria-label': isDesktop
+            ? (isToggled ? 'Expandir menú de navegación' : 'Contraer menú de navegación')
+            : (isToggled ? 'Abrir menú de navegación' : 'Cerrar menú de navegación')
+    });
+
+    $('#sidebar-wrapper .nav-item').each(function () {
+        const existing = bootstrap.Tooltip.getInstance(this);
+        if (existing) existing.dispose();
+        if (isDesktop && isToggled) {
+            new bootstrap.Tooltip(this, {
+                title: this.querySelector('.nav-text').textContent.trim(),
+                placement: 'right',
+                container: 'body',
+                trigger: 'hover focus',
+                customClass: 'sidebar-module-tooltip'
+            });
+        }
+    });
+}
+
 function closeMobileSidebar() {
     if (window.innerWidth > 992) return;
 
@@ -27,7 +52,8 @@ $(document).off('click.sidebar', '#menu-toggle').on('click.sidebar', '#menu-togg
 
     // Guardar preferencia
     const isToggled = $wrapper.hasClass('toggled');
-    localStorage.setItem('sidebar-toggled', isToggled);
+    if (window.innerWidth > 992) localStorage.setItem('sidebar-toggled', isToggled);
+    syncSidebarPresentation();
 
     // Overlay móvil
     if (window.innerWidth <= 992) {
@@ -108,6 +134,7 @@ $(document).on('turbo:load', function () {
     }
 
     // 3. Marcar Link Activo en Sidebar
+    syncSidebarPresentation();
     marcarLinkActivo();
 
     // 4. Reinicializar Bootstrap Dropdowns
@@ -150,6 +177,10 @@ document.addEventListener("turbo:before-cache", function () {
     $('#btnAyudaGlobal').removeClass('tutorial-fab--visible tutorial-fab--new tutorial-pulse');
 
     // Limpiar tooltips y dropdowns
+    $('#sidebar-wrapper .nav-item').each(function () {
+        const tooltip = bootstrap.Tooltip.getInstance(this);
+        if (tooltip) tooltip.dispose();
+    });
     $('[data-bs-toggle="tooltip"]').each(function () {
         const tooltip = bootstrap.Tooltip.getInstance(this);
         if (tooltip) tooltip.dispose();
@@ -207,6 +238,8 @@ function handleSidebarResize() {
         $wrapper.addClass('toggled');
         $('#overlay-mobile').hide();
     }
+    $('body').removeClass('sidebar-open');
+    syncSidebarPresentation();
 }
 
 // Escuchar cambios de tamaño (usando variable global)

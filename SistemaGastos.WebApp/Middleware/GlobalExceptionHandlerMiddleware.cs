@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Text.Json;
 
 namespace SistemaGastos.WebApp.Middleware;
@@ -62,10 +62,10 @@ public class GlobalExceptionHandlerMiddleware(ILogger<GlobalExceptionHandlerMidd
             message = "Errores de validación detectados.";
             errors = validationEx.Errors.Select(e => new { Field = e.PropertyName, Error = e.ErrorMessage });
         }
-        var exposeDetails = env.IsDevelopment() || statusCode != HttpStatusCode.InternalServerError;
+        var exposeDetails = env.IsDevelopment() || exception is FluentValidation.ValidationException || exception is KeyNotFoundException;
         if (!exposeDetails)
         {
-            message = "Error interno del servidor.";
+            message = statusCode == HttpStatusCode.InternalServerError ? "Error interno del servidor." : "No pudimos procesar la solicitud. Revisá los datos e intentá nuevamente.";
         }
 
         var response = new

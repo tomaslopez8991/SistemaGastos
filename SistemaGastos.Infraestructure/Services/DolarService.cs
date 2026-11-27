@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using SistemaGastos.Application.Interfaces;
 using System;
@@ -58,6 +58,32 @@ namespace SistemaGastos.Infraestructure.Services
                 _cache.Set(CacheKey, dolarBolsa, cacheEntryOptions);
             }
             return dolarBolsa;
+        }
+
+        public async Task<decimal> GetDolarBolsaOnDateAsync(DateTime date)
+        {
+            if (date.Date > DateTime.Today)
+                throw new ArgumentException("La cotización histórica no puede ser futura.");
+            var key = $"DolarBolsa:{date:yyyy-MM-dd}";
+            if (_cache.TryGetValue(key, out decimal cached)) return cached;
+            // Fines de semana/feriados: última cotización publicada, nunca una posterior.
+            for (var offset = 0; offset <= 7; offset++)
+            {
+                var candidate = date.Date.AddDays(-offset);
+                using var response = await _httpClient.GetAsync(
+                    $"https://api.argentinadatos.com/v1/cotizaciones/dolares/bolsa/{candidate:yyyy/MM/dd}");
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound) continue;
+                response.EnsureSuccessStatusCode();
+                using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("venta", out var sale) || !sale.TryGetDecimal(out var rate) || rate <= 0
+                    || !root.TryGetProperty("fecha", out var published)
+                    || !DateTime.TryParse(published.GetString(), out var publishedDate)
+                    || publishedDate.Date > date.Date || publishedDate.Date < date.Date.AddDays(-7)) continue;
+                _cache.Set(key, rate, TimeSpan.FromDays(30));
+                return rate;
+            }
+            throw new InvalidOperationException($"No se encontró cotización MEP para el vencimiento {date:dd/MM/yyyy}. No se pesificó el saldo.");
         }
 
         private async Task<decimal> ObtenerValorDolarBolsaAsync()

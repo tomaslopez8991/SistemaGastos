@@ -1,9 +1,10 @@
-﻿using MediatR;
+using MediatR;
 
 namespace SistemaGastos.Application.Features.TmpTransactions.Commands;
 
 public record CreateTmpTransactionCommand : IRequest<int>
 {
+    public SistemaGastos.Application.DTOs.LoanTermsDto? Loan { get; init; }
     public int UserID { get; init; }
     public string Description { get; init; }
     public decimal Amount { get; init; }

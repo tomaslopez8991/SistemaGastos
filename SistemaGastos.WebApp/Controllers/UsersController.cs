@@ -1,4 +1,7 @@
-﻿using MediatR;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.RateLimiting;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.Features.Users.Commands;
@@ -8,7 +11,7 @@ using SistemaGastos.WebApp.Services;
 namespace SistemaGastos.Controllers;
 
 [Authorize]
-public class UsersController(IMediator mediator, ICurrentUserService currentUser) : Controller
+public class UsersController(IMediator mediator, ICurrentUserService currentUser, IConfiguration configuration) : Controller
 {
     // GET: Mi Perfil
     public async Task<IActionResult> Profile()
@@ -16,7 +19,7 @@ public class UsersController(IMediator mediator, ICurrentUserService currentUser
         var username = currentUser.Username;
         var user = await mediator.Send(new GetUserProfileQuery(username));
 
-        if (user == null) return RedirectToAction("Logout", "Auth");
+        if (user == null) return RedirectToAction("Login", "Auth");
 
         var model = new UserVM
         {
@@ -31,18 +34,21 @@ public class UsersController(IMediator mediator, ICurrentUserService currentUser
 
     // POST: Actualizar Info
     [HttpPost]
+    [EnableRateLimiting("auth-reset")]
     public async Task<IActionResult> UpdateInfo([FromBody] UserVM data)
     {
-        var resultado = await mediator.Send(new UpdateUserProfileCommand(data.ID, data.Email));
-        return Json(new { success = resultado });
+        var resultado = await mediator.Send(new UpdateUserProfileCommand(currentUser.UserId ?? 0, data.Email, data.CurrentPassword, PublicUrlHelper.GetBaseUrl(HttpContext, configuration)));
+        return Json(new { success = resultado, message = resultado ? "Confirmá el cambio desde el correo enviado a la nueva dirección." : "No pudimos verificar los datos. Revisá tu contraseña actual." });
     }
 
     // POST: Cambiar Password
     [HttpPost]
+    [EnableRateLimiting("auth-reset")]
     public async Task<IActionResult> UpdatePassword([FromBody] ChangePasswordVM data)
     {
-        var resultado = await mediator.Send(new ChangeUserPasswordCommand(data.UserID, data.NewPassword));
-        return Json(new { success = resultado });
+        var resultado = await mediator.Send(new ChangeUserPasswordCommand(currentUser.UserId ?? 0, data.NewPassword, data.CurrentPassword));
+        if (resultado) await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        return Json(new { success = resultado, message = resultado ? "Contraseña actualizada." : "Revisá tu contraseña actual." });
     }
 
     [Authorize(Roles = "Admin")]
@@ -89,7 +95,7 @@ public class UsersController(IMediator mediator, ICurrentUserService currentUser
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> ResendConfirmation(int id)
     {
-        var originUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
+        var originUrl = PublicUrlHelper.GetBaseUrl(HttpContext, configuration);
         var result = await mediator.Send(new ResendUserConfirmationCommand(id, originUrl));
         return result
             ? Json(new { success = true })
@@ -99,13 +105,12 @@ public class UsersController(IMediator mediator, ICurrentUserService currentUser
     [AllowAnonymous]
     public IActionResult ForgotPassword()
     {
-        return View();
+        return RedirectToAction("ForgotPassword", "Auth");
     }
 
     [AllowAnonymous]
     public IActionResult Register()
     {
-        if (User.Identity!.IsAuthenticated) return RedirectToAction("Register", "Login");
-        return View();
+        return RedirectToAction("Register", "Auth");
     }
 }

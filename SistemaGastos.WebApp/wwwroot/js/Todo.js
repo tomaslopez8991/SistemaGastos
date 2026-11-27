@@ -1,3 +1,4 @@
+function taskText(value) { return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c])); }
 (function () {
     const $container = $('#todo-container');
     if ($container.length === 0) return;
@@ -116,7 +117,7 @@
             : '';
 
         const desc = t.description
-            ? `<p class="small mb-2 task-description text-muted" style="line-height:1.4;">${t.description}</p>`
+            ? `<p class="small mb-2 task-description text-muted" style="line-height:1.4;">${taskText(t.description)}</p>`
             : '';
 
         const checkTitle = t.isCompleted ? 'Marcar como pendiente' : 'Marcar como completada';
@@ -134,7 +135,7 @@
                     <div class="d-flex justify-content-between align-items-start gap-2">
                         <div class="flex-grow-1 min-w-0">
                             <h6 class="fw-bold mb-1 task-title d-flex align-items-center gap-1 flex-wrap">
-                                <span class="text-truncate">${t.title}</span>
+                                <span class="text-truncate">${taskText(t.title)}</span>
                                 ${reminderHtml}
                             </h6>
                             <span class="priority-badge border"

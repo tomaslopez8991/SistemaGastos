@@ -1,4 +1,4 @@
-﻿@model SistemaGastos.Application.DTOs.TmpTransactionFormDto
+@model SistemaGastos.Application.DTOs.TmpTransactionFormDto
 
 @{
     Layout = null;
@@ -51,6 +51,28 @@
             </div>
         </div>
     </div>
+
+    @if (Model.Transaction.Loan != null)
+    {
+    <div class="border rounded p-3 mb-3">
+        <div class="form-check form-switch">
+            <input type="checkbox" class="form-check-input" id="checkLoan" @(Model.Transaction.LoanTerms != null ? "checked" : "") data-linked="@(Model.Transaction.Loan != null ? "true" : "false")" />
+            <label class="form-check-label fw-semibold" for="checkLoan">Modalidad préstamo</label>
+        </div>
+        <div id="loan-fields" class="row g-3 mt-1" hidden>
+            <p class="small text-body-secondary mb-0">Cargá los valores del banco. El monto principal del formulario será el importe de cada cuota; la fecha será la primera cuota pendiente. Editar actualiza todas las cuotas pendientes. Al convertir un registro se vinculan las coincidencias exactas de descripción, cuenta, importe y fecha para evitar duplicar cuotas. Registrar el plan no acredita nuevamente el capital en la cuenta.</p>
+            <div class="col-sm-6"><label for="Loan_Principal" class="tmp-label">Capital original prestado</label><input id="Loan_Principal" class="form-control" type="number" min="0.01" step="0.01" value="@(Model.Transaction.LoanTerms?.OriginalPrincipal.ToString(System.Globalization.CultureInfo.InvariantCulture))" /></div>
+            <div class="col-sm-3"><label for="Loan_Total" class="tmp-label">Cuotas totales</label><input id="Loan_Total" class="form-control" type="number" min="1" max="600" value="@Model.Transaction.LoanTerms?.TotalInstallments" /></div>
+            <div class="col-sm-3"><label for="Loan_Remaining" class="tmp-label">Cuotas pendientes</label><input id="Loan_Remaining" class="form-control" type="number" min="1" max="600" value="@Model.Transaction.LoanTerms?.RemainingInstallments" /></div>
+            <div class="col-sm-6"><label for="Loan_DueDay" class="tmp-label">Día mensual de vencimiento</label><input id="Loan_DueDay" class="form-control" type="number" min="1" max="31" value="@(Model.Transaction.LoanTerms?.PaymentDay ?? Model.Transaction.DateTransaction?.Day)" /><small>Los meses más cortos usan su último día.</small></div>
+            <div class="col-sm-6"><label for="Loan_Payoff" class="tmp-label">Monto de cancelación (opcional)</label><input id="Loan_Payoff" class="form-control" type="number" min="0.01" step="0.01" value="@(Model.Transaction.LoanTerms?.PayoffAmount?.ToString(System.Globalization.CultureInfo.InvariantCulture))" /></div>
+            <div class="col-sm-6"><label for="Loan_QuoteDate" class="tmp-label">Fecha de cotización de cancelación</label><input id="Loan_QuoteDate" class="form-control" type="date" max="@DateTime.Today.ToString("yyyy-MM-dd")" value="@(Model.Transaction.LoanTerms?.PayoffQuoteDate?.ToString("yyyy-MM-dd"))" /></div>
+            <div class="small text-body-secondary" id="loan-preview" aria-live="polite"></div>
+            <p class="small text-body-secondary mb-0">La suma de cuotas pendientes incluye los cargos de las cuotas; no equivale al capital restante. La cancelación se carga con la cotización del banco y debe actualizarse después de pagar una cuota.</p>
+        </div>
+    </div>
+
+    }
 
     @* ── Monto + Moneda ───────────────────────────────────── *@
     <div class="row g-3 mb-1">

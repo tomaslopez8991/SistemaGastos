@@ -1,4 +1,4 @@
-﻿// GetCreditCardTransactionsQuery.cs
+// GetCreditCardTransactionsQuery.cs
 using MediatR;
 using SistemaGastos.Application.DTOs;
 
@@ -21,7 +21,8 @@ public record GetCreditCardTransactionsQuery(
     int? Installments = null,
     bool? Fixed = null,
     DateTime? DateFrom = null,
-    DateTime? DateTo = null
+    DateTime? DateTo = null,
+    int? AccountID = null
 ) : IRequest<CreditCardTransactionSearchResultDto>;
 
 public record CreditCardTransactionSearchResultDto(

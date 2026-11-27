@@ -17,6 +17,7 @@
     const iconPattern = /^fa-(solid|regular|brands)(\s+fa-[a-z0-9-]+)+$/;
     const colorPattern = /^#[0-9a-f]{6}$/i;
 
+    const canManage = container.dataset.canManage === "true";
     let categories = [];
     let activeFilter = 'all';
 
@@ -123,7 +124,8 @@
             createAction('fa-solid fa-pen', `Editar ${category.name}`, '', () => openCategory(category.id)),
             createAction('fa-solid fa-trash', `Eliminar ${category.name}`, 'delete', () => deleteCategory(category))
         );
-        content.append(iconWrap, details, actions);
+        content.append(iconWrap, details);
+        if (canManage) content.append(actions);
         card.append(content);
 
         if (category.description) {
@@ -153,7 +155,7 @@
                 hasFilters ? 'Probá con otra búsqueda o cambiá el filtro.' : 'Creá una categoría para organizar tus movimientos.',
                 hasFilters
                     ? { label: 'Limpiar filtros', handler: clearFilters }
-                    : { label: 'Crear categoría', handler: () => openCategory() }
+                    : (canManage ? { label: 'Crear categoría', handler: () => openCategory() } : null)
             ));
         } else {
             grid.replaceChildren(...filtered.map(createCard));
@@ -328,7 +330,7 @@
         }
     }
 
-    document.getElementById('new-category-button').addEventListener('click', () => openCategory());
+    document.getElementById('new-category-button')?.addEventListener('click', () => openCategory());
     document.querySelectorAll('[data-category-filter]').forEach(button => {
         button.addEventListener('click', () => setFilter(button.dataset.categoryFilter));
     });

@@ -1,4 +1,5 @@
-﻿using MediatR;
+using SistemaGastos.Application.Helpers;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.Features.Auth.Commands;
 using SistemaGastos.Application.Interfaces;
@@ -14,7 +15,7 @@ public class ForgotPasswordHandler(
     public async Task<bool> Handle(ForgotPasswordCommand request, CancellationToken cancellationToken)
     {
         var usuario = await context.Login
-            .FirstOrDefaultAsync(u => u.Email == request.Email && !u.IsDeleted, cancellationToken);
+            .FirstOrDefaultAsync(u => u.Email.ToLower() == request.Email.Trim().ToLower() && !u.IsDeleted && u.Active && u.EmailConfirmed, cancellationToken);
 
         if (usuario == null)
         {
@@ -22,10 +23,10 @@ public class ForgotPasswordHandler(
             return true;
         }
 
-        var token = Guid.NewGuid().ToString();
+        var token = EmailConfirmationTokenHelper.CreateToken();
         
-        usuario.ResetToken = token;
-        usuario.ResetTokenExpiry = DateTime.Now.AddMinutes(10);
+        usuario.ResetToken = EmailConfirmationTokenHelper.Hash(token);
+        usuario.ResetTokenExpiry = DateTime.UtcNow.AddMinutes(10);
 
         context.Login.Update(usuario);
         await context.SaveChangesAsync(cancellationToken);
@@ -36,7 +37,7 @@ public class ForgotPasswordHandler(
         {
             var replacements = new Dictionary<string, string>
             {
-                { "NombreUsuario", usuario.Username ?? "Usuario" },
+                { "NombreUsuario", System.Net.WebUtility.HtmlEncode(usuario.Username ?? "Usuario") },
                 { "LinkRecuperacion", link }
             };
 

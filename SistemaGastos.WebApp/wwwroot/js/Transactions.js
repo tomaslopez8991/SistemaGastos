@@ -1,15 +1,21 @@
-﻿(function () {
+(function () {
+    window.initializeRegisteredTransactions = function (year, month) {
+    const escapeText = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const $container = $('#transaction-container');
     if ($container.length === 0) return;
 
+    if ($container.data("initialized")) return;
+    let latestRows = [];
+    let dataVersion = 0;
     window.gridInstance = null;
 
     if (typeof gridjs === 'undefined') {
         console.warn("Grid.js aún no ha cargado. Reintentando en 100ms...");
-        setTimeout(() => $(document).trigger('turbo:load'), 100);
+        setTimeout(() => window.initializeRegisteredTransactions(year, month), 100);
         return;
     }
 
+    $container.data("initialized", true);
     const urls = {
         list: $container.data('url-list'),
         create: $container.data('url-create'),
@@ -72,8 +78,8 @@
         return transactions.map(t => [
             t.dateFormatted,
             `${t.accountName} (${t.accountCurrency})`,
-            `<span class="tx-badge ${t.isIncome ? 'tx-badge-income' : 'tx-badge-expense'}">${t.categoryName}</span>`,
-            t.description || '<em class="text-muted" style="font-size:12px;">Sin descripción</em>',
+            `<span class="tx-badge ${t.isIncome ? 'tx-badge-income' : 'tx-badge-expense'}">${escapeText(t.categoryName)}</span>`,
+            escapeText(t.description) || '<em class="text-muted" style="font-size:12px;">Sin descripción</em>',
             `<span class="tx-amount-${t.isIncome ? 'income' : 'expense'}">${t.isIncome ? '+' : '-'} ${t.amountFormatted}</span>`,
             JSON.stringify({ id: t.id, isIncome: t.isIncome })
         ]);
@@ -88,7 +94,7 @@
 
             if (res.accounts && Array.isArray(res.accounts)) {
                 const accountOptions = res.accounts
-                    .map(a => `<option value="${a.id}">${a.name} (${a.currency})</option>`)
+                    .map(a => `<option value="${a.id}">${escapeText(a.name)} (${a.currency})</option>`)
                     .join('');
                 cachedAccounts += accountOptions;
                 $('#filterAccount').html('<option value="">Todas</option>' + accountOptions);
@@ -96,7 +102,7 @@
 
             if (res.categories && Array.isArray(res.categories)) {
                 const categoryOptions = res.categories
-                    .map(c => `<option value="${c.id}">${c.name}</option>`)
+                    .map(c => `<option value="${c.id}">${escapeText(c.name)}</option>`)
                     .join('');
                 cachedCategories += categoryOptions;
                 $('#filterCategory').html('<option value="">Todas</option>' + categoryOptions);
@@ -113,11 +119,11 @@
     // ==========================================
     function initializeFilters() {
         const now = new Date();
-        const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-        const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        const firstDay = new Date(year || now.getFullYear(), month ? month - 1 : now.getMonth(), 1);
+        const lastDay = new Date(firstDay.getFullYear(), firstDay.getMonth() + 1, 0);
 
-        $('#filterStart').val(firstDay.toISOString().split('T')[0]);
-        $('#filterEnd').val(lastDay.toISOString().split('T')[0]);
+        $('#filterStart').val(`${firstDay.getFullYear()}-${String(firstDay.getMonth()+1).padStart(2,'0')}-01`);
+        $('#filterEnd').val(`${lastDay.getFullYear()}-${String(lastDay.getMonth()+1).padStart(2,'0')}-${lastDay.getDate()}`);
     }
 
     initializeFilters();
@@ -141,15 +147,18 @@
     }
 
     function buildServerConfig() {
+        const version = ++dataVersion;
         return {
             url: buildListUrl(),
             then: response => {
+                if (version !== dataVersion) return latestRows;
                 if (!response.success) {
                     console.error("Error cargando grilla:", response.message);
                     updateStats([]);
                     return [];
                 }
-                return mapTransactions(response.data.transactions);
+                latestRows = mapTransactions(response.data.transactions);
+                return latestRows;
             }
         };
     }
@@ -229,6 +238,37 @@
     // ==========================================
     // 4. FILTROS
     // ==========================================
+    const registeredGrid=window.gridInstance;
+    $(document).off('turbo:before-cache.transactions').on('turbo:before-cache.transactions',()=>{
+        ++dataVersion;registeredGrid.destroy();$container.removeData('initialized');
+        $('#btnNewTransaction').off('.transactions');
+        $(document).off('click.transactions');
+    });
+    window.refreshRegisteredTransactions = function (nextYear, nextMonth, force = false) {
+        const changed = Number(nextYear) !== Number(year) || Number(nextMonth) !== Number(month);
+        year = Number(nextYear); month = Number(nextMonth);
+        if (changed) initializeFilters();
+        if (changed || force) window.gridInstance.updateConfig({server:buildServerConfig()}).forceRender();
+    };
+    function notifyChanged() {
+        if (document.getElementById('planning-container')) window.registeredTransactionsChanged?.();
+        else window.gridInstance.updateConfig({server:buildServerConfig()}).forceRender();
+    }
+    window.openRegisteredTransactionForm = async function () {
+        const modalElement=document.getElementById('modalCreateTransaction');
+        const modal=bootstrap.Modal.getOrCreateInstance(modalElement);
+        const shown=new Promise(resolve=>modalElement.addEventListener('shown.bs.modal',resolve,{once:true}));
+        window.closeRegisteredTransactionForm=async function(){await shown;modal.hide();};
+        const content=document.querySelector('#modalCreateTransaction .modal-content');
+        content.innerHTML='<div class="p-4 text-center" role="status">Cargando formulario…</div>';
+        modal.show();
+        try {
+            content.innerHTML=await $.get(urls.createForm);
+            window.initializeTransactionForm?.();
+        } catch(error) { content.innerHTML='<div class="p-4 text-danger">No se pudo cargar el formulario. Cerrá e intentá nuevamente.</div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button></div>'; }
+    };
+    $('#btnNewTransaction').on('click.transactions', function(event){event.preventDefault();window.openRegisteredTransactionForm();});
+
     $('#btnApplyFilters').click(function () {
         window.gridInstance.updateConfig({
             server: buildServerConfig()
@@ -245,7 +285,7 @@
     // ==========================================
     // 6. ELIMINAR INDIVIDUAL
     // ==========================================
-    $(document).off('click', '.btn-delete').on('click', '.btn-delete', function () {
+    $(document).off('click.transactions', '#transaction-container .btn-delete').on('click.transactions', '#transaction-container .btn-delete', function () {
         const id = $(this).data('id');
 
         Swal.fire({
@@ -271,7 +311,7 @@
                                 timer: 2000,
                                 showConfirmButton: false
                             });
-                            window.gridInstance.forceRender();
+                            notifyChanged();
                         } else {
                             Swal.fire('Error', response.message, 'error');
                         }
@@ -288,7 +328,7 @@
     // ==========================================
     // 7. EDITAR INDIVIDUAL
     // ==========================================
-    $(document).off('click', '.btn-edit').on('click', '.btn-edit', function () {
+    $(document).off('click.transactions', '#transaction-container .btn-edit').on('click.transactions', '#transaction-container .btn-edit', function () {
         const id = $(this).data('id');
         abrirModalEditar(id);
     });
@@ -352,7 +392,7 @@
     // ==========================================
     // 8b. FACTURA ARCA – ABRIR PREVIEW
     // ==========================================
-    $(document).off('click', '.btn-invoice').on('click', '.btn-invoice', function () {
+    $(document).off('click.transactions', '#transaction-container .btn-invoice').on('click.transactions', '#transaction-container .btn-invoice', function () {
         const id = $(this).data('id');
 
         // Resetear contenido del modal al spinner
@@ -503,7 +543,7 @@
                 if (res.success || res.succeeded) {
                     $('#modalEditTransaction').modal('hide');
                     Swal.fire({ icon: 'success', title: 'Actualizado', timer: 1000, showConfirmButton: false });
-                    if (typeof window.gridInstance !== 'undefined') window.gridInstance.forceRender();
+                    notifyChanged();
                     if (typeof actualizarDashboard === 'function') actualizarDashboard();
                 } else {
                     Swal.fire('Error', res.message || 'Error al actualizar', 'error');
@@ -518,4 +558,6 @@
             }
         });
     });
+    };
+    if (!document.getElementById("planning-container")) window.initializeRegisteredTransactions();
 })();

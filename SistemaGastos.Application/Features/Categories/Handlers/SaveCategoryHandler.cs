@@ -6,11 +6,12 @@ using SistemaGastos.Domain.Models;
 
 namespace SistemaGastos.Application.Features.Categories.Handlers;
 
-public class SaveCategoryHandler(IApplicationDbContext context)
+public class SaveCategoryHandler(IApplicationDbContext context, ICurrentUserService currentUser)
     : IRequestHandler<SaveCategoryCommand, int>
 {
     public async Task<int> Handle(SaveCategoryCommand request, CancellationToken cancellationToken)
     {
+        if (!currentUser.IsAdmin) throw new UnauthorizedAccessException("Acceso denegado.");
         var dto = request.Dto;
         var name = dto.Name.Trim();
         var type = string.Equals(dto.Type, "Ingreso", StringComparison.OrdinalIgnoreCase) ? "Ingreso" : "Gasto";
@@ -32,6 +33,12 @@ public class SaveCategoryHandler(IApplicationDbContext context)
         {
             entity = await context.Category.FindAsync([dto.ID], cancellationToken)
                 ?? throw new KeyNotFoundException("Categoría no encontrada.");
+            if (entity.Type != type && (await context.Transaction.AnyAsync(t => t.CategoryID == entity.ID, cancellationToken)
+                || await context.CreditCardTransaction.AnyAsync(t => t.CategoryID == entity.ID, cancellationToken)
+                || await context.FixedExpense.AnyAsync(t => t.CategoryID == entity.ID, cancellationToken)
+                || await context.FixedIncome.AnyAsync(t => t.CategoryID == entity.ID, cancellationToken)
+                || await context.TmpTransaction.AnyAsync(t => t.CategoryID == entity.ID, cancellationToken)))
+                throw new FluentValidation.ValidationException("No podés cambiar el tipo de una categoría utilizada. Creá otra categoría.");
             entity.Name = name;
             entity.Type = type;
             entity.Description = description;

@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.Features.TmpTransactions.Commands;
 using SistemaGastos.Application.Interfaces;
@@ -17,6 +17,8 @@ public class DeleteTmpTransactionsHandler(IApplicationDbContext context)
         if (!transactions.Any())
             return 0;
 
+        if (transactions.Any(t => t.LoanID.HasValue))
+            throw new FluentValidation.ValidationException("No se elimina una cuota aislada de un préstamo. Editá el plan o registrá su cancelación.");
         context.TmpTransaction.RemoveRange(transactions);
         return await context.SaveChangesAsync(cancellationToken);
     }

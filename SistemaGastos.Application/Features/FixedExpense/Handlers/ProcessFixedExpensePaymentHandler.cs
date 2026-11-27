@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.DTOs;
 using SistemaGastos.Application.Features.FixedExpense.Commands;
@@ -17,6 +17,7 @@ public class ProcessFixedExpensePaymentHandler(
     public async Task<PaymentResultDto> Handle(ProcessFixedExpensePaymentCommand request, CancellationToken cancellationToken)
     {
         var expense = await context.FixedExpense
+            .Include(x => x.Loan)
             .Include(x => x.Account)
             .Include(x => x.Category)
             .Include(x => x.CreditCardAccount)
@@ -25,7 +26,41 @@ public class ProcessFixedExpensePaymentHandler(
         if (expense == null)
             throw new InvalidOperationException($"Fixed expense with ID {request.FixedExpenseID} not found");
 
-        var paymentDate = DateTime.UtcNow;
+        await SistemaGastos.Application.Helpers.OwnershipGuard.LinksAsync(context, request.UserID, expense.AccountID, expense.CategoryID, expense.PersonID, cancellationToken);
+        await OverdueProjectionHelper.EnsureUnmanagedAsync(context,request.UserID,"GastoFijo",expense.ID,request.OccurrenceDate,cancellationToken);
+        var currentMonth = (request.OccurrenceDate ?? (expense.Loan == null ? null : LoanProjectionHelper.FirstPendingDate(expense)) ?? DateTime.Today).ToString("yyyy-MM");
+        var monthlyRows = await context.ProjectionScheduleOverride.AsNoTracking()
+            .Where(o => o.UserID == request.UserID && o.YearMonth == currentMonth).ToListAsync(cancellationToken);
+        var effectiveAmount = MonthlyProjectionHelper.Amount(monthlyRows, "GastoFijo", expense.ID, expense.Amount);
+
+        if (expense.Loan != null)
+        {
+            var loan = expense.Loan;
+            var ordinal = loan.PaidInstallments + 1;
+            if (!expense.Active || loan.SettledAt.HasValue || loan.RemainingInstallments <= 0
+                || request.ExpectedLoanInstallmentNumber != ordinal || !expense.StartDate.HasValue)
+                throw new FluentValidation.ValidationException("La cuota ya no está pendiente. Actualizá la pantalla antes de pagar.");
+            var firstPendingDate = LoanProjectionHelper.FirstPendingDate(expense)!.Value;
+            var paidAt = DateTime.Today;
+            var transaction = new Transaction { LoanID = loan.ID, LoanInstallmentNumber = ordinal,
+                FixedExpenseID = expense.ID, AccountID = expense.AccountID, CategoryID = expense.CategoryID,
+                Amount = effectiveAmount, Date = paidAt, Description = $"{expense.Name} · cuota {ordinal}/{loan.TotalInstallments}" };
+            expense.Account.Balance -= effectiveAmount;
+            loan.PaidInstallments++; loan.PayoffAmount = null; loan.PayoffQuoteDate = null;
+            // The schedule marker follows the installment being settled; the transaction retains the actual payment date.
+            expense.LastGeneratedDate = firstPendingDate;
+            if (loan.RemainingInstallments == 0) { loan.SettledAt = paidAt; expense.Active = false; }
+            else {
+                var nextMonth = firstPendingDate.AddMonths(1);
+                expense.StartDate = new DateTime(nextMonth.Year, nextMonth.Month,
+                    Math.Min(expense.PaymentDay, DateTime.DaysInMonth(nextMonth.Year, nextMonth.Month)));
+            }
+            context.Transaction.Add(transaction);
+            await context.SaveChangesAsync(cancellationToken);
+            return new PaymentResultDto { TransactionID = transaction.ID, Amount = effectiveAmount,
+                AccountName = expense.Account.Name, PaymentDate = paidAt, Message = "Cuota pagada; préstamo actualizado." };
+        }
+        var paymentDate = DateTime.Now;
         int transactionID;
         string message;
 
@@ -35,15 +70,15 @@ public class ProcessFixedExpensePaymentHandler(
             var transaction = new Transaction
             {
                 Description = $"Pago TC: {expense.CreditCardAccount.Name}",
-                Amount = expense.Amount,
+                Amount = effectiveAmount,
                 Date = paymentDate,
                 AccountID = expense.AccountID,
                 CategoryID = expense.CategoryID,
                 FixedExpenseID = expense.ID
             };
 
-            expense.Account.Balance -= expense.Amount;
-            expense.CreditCardAccount.Balance += expense.Amount;
+            expense.Account.Balance -= effectiveAmount;
+            expense.CreditCardAccount.Balance += effectiveAmount;
 
             await context.Transaction.AddAsync(transaction, cancellationToken);
             await context.SaveChangesAsync(cancellationToken);
@@ -58,7 +93,7 @@ public class ProcessFixedExpensePaymentHandler(
             var creditCardTransaction = new CreditCardTransaction
             {
                 Description = $"Pago: {expense.Name}",
-                Amount = expense.Amount,
+                Amount = effectiveAmount,
                 TransactionDate = paymentDate,
                 AccountID = expense.AccountID,
                 CategoryID = expense.CategoryID,
@@ -80,7 +115,7 @@ public class ProcessFixedExpensePaymentHandler(
             var transaction = new Transaction
             {
                 Description = $"Pago: {expense.Name}",
-                Amount = expense.Amount,
+                Amount = effectiveAmount,
                 Date = paymentDate,
                 AccountID = expense.AccountID,
                 CategoryID = expense.CategoryID,
@@ -88,7 +123,7 @@ public class ProcessFixedExpensePaymentHandler(
             };
 
             // Descontar del saldo de la cuenta
-            expense.Account.Balance -= expense.Amount;
+            expense.Account.Balance -= effectiveAmount;
 
             await context.Transaction.AddAsync(transaction, cancellationToken);
             await context.SaveChangesAsync(cancellationToken);
@@ -98,6 +133,8 @@ public class ProcessFixedExpensePaymentHandler(
         }
 
         // Actualizar fecha de último pago generado
+        var managed = OverdueProjectionHelper.MarkManaged(context,request.UserID,"GastoFijo",expense.ID,request.OccurrenceDate);
+        if (managed != null) managed.Amount = transactionID;
         expense.LastGeneratedDate = paymentDate;
         await context.SaveChangesAsync(cancellationToken);
 
@@ -107,7 +144,7 @@ public class ProcessFixedExpensePaymentHandler(
         return new PaymentResultDto
         {
             TransactionID = transactionID,
-            Amount = expense.Amount,
+            Amount = effectiveAmount,
             AccountName = expense.Account.Name,
             PaymentDate = paymentDate,
             Message = message

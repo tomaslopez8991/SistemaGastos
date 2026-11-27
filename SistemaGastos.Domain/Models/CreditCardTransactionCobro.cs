@@ -10,5 +10,6 @@ public class CreditCardTransactionCobro
     [ForeignKey("PersonID")] public virtual Person? Person { get; set; }
     public int CreditCardTransactionID { get; set; }
     [ForeignKey("CreditCardTransactionID")] public virtual CreditCardTransaction? CreditCardTransaction { get; set; }
+    public string? CollectionYearMonth { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }

@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.DTOs;
@@ -15,6 +15,7 @@ public class CreateAccountHandler(IApplicationDbContext context, IMapper mapper,
     {
         if (user.UserId == null) throw new UnauthorizedAccessException("Usuario no identificado");
 
+        request.Dto.CreditCardConfiguration?.Validate();
         var entity = mapper.Map<Account>(request.Dto);
 
         var currentUser = await context.Login.FindAsync([user.UserId], cancellationToken);

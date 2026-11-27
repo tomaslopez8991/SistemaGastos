@@ -1,13 +1,19 @@
-﻿@model List<SistemaGastos.Application.ViewModels.BudgetStatusViewModel>
-<span class="d-none" data-budget-count="@(Model?.Count ?? 0)"></span>
+@model List<SistemaGastos.Application.ViewModels.BudgetStatusViewModel>
+@{
+    var entries = Model ?? new List<SistemaGastos.Application.ViewModels.BudgetStatusViewModel>();
+    var budgets = entries.Where(b => !b.IsInformational).ToList();
+    var informational = entries.Where(b => b.IsInformational).ToList();
+}
 
-@if (Model == null || Model.Count == 0)
+<span class="d-none" data-budget-count="@budgets.Count"></span>
+
+@if (budgets.Count == 0)
 {
     <div class="col-12 text-center py-5">
         <div class="opacity-50 mb-3">
             <i class="fa-solid fa-piggy-bank fs-1"></i>
         </div>
-        <h5 class="text-body-secondary fw-bold">Tu hoja está en blanco este mes</h5>
+        <h5 class="text-body-secondary fw-bold">Todavía no configuraste presupuestos este mes</h5>
         <p class="text-body-secondary small mb-4">No has definido límites para este periodo.</p>
 
         <div class="d-flex justify-content-center gap-3">
@@ -23,8 +29,8 @@
 else
 {
     // CÁLCULOS GLOBALES
-    decimal totalLimit = Model.Sum(x => x.Limit);
-    decimal totalSpent = Model.Sum(x => x.Spent);
+    decimal totalLimit = budgets.Sum(x => x.Limit);
+    decimal totalSpent = budgets.Sum(x => x.Spent);
     decimal totalRemaining = totalLimit - totalSpent;
     int totalPercentage = totalLimit == 0 ? 0 : (int)((totalSpent / totalLimit) * 100);
     int visualPercentage = totalPercentage > 100 ? 100 : totalPercentage;
@@ -71,7 +77,7 @@ else
     </div>
 
     <div class="row g-3">
-        @foreach (var item in Model)
+        @foreach (var item in budgets)
         {
             <div class="col-md-6 col-lg-4">
                 <div class="card bg-body-tertiary border-0 shadow-sm h-100 position-relative overflow-hidden">
@@ -113,4 +119,32 @@ else
             </div>
         }
     </div>
+}
+@if (informational.Count > 0)
+{
+    <section class="col-12 mt-4 pt-4 border-top budget-informational" aria-labelledby="budget-informational-title">
+        <div class="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-3">
+            <div>
+                <h3 id="budget-informational-title" class="h6 fw-semibold mb-1">Gastos en categorías sin presupuesto <span class="badge text-bg-secondary ms-1">Sólo vista</span></h3>
+                <p class="small text-body-secondary mb-0">Gastos registrados en el mes. No se suman al Balance General de presupuestos ni crean movimientos en el calendario.</p>
+            </div>
+            <div class="text-md-end"><span class="small text-body-secondary d-block">Total de estas categorías</span><strong>$ @informational.Sum(b => b.Spent).ToString("N0")</strong></div>
+        </div>
+        <div class="row g-3">
+            @foreach (var item in informational)
+            {
+                <div class="col-md-6 col-lg-4">
+                    <article class="card bg-body-tertiary border-0 shadow-sm h-100 position-relative overflow-hidden">
+                        <div class="position-absolute top-0 start-0 h-100" style="width:4px;background-color:@item.CategoryColor"></div>
+                        <div class="card-body">
+                            <h4 class="h6 d-flex align-items-center gap-2 mb-3"><i class="@item.CategoryIcon" style="color:@item.CategoryColor" aria-hidden="true"></i><span class="text-break">@item.CategoryName</span></h4>
+                            <span class="small text-body-secondary d-block text-uppercase">Gastado en el mes</span>
+                            <strong class="fs-5">$ @item.Spent.ToString("N0")</strong>
+                            <span class="small text-body-secondary d-block mt-2">Sin límite asignado · informativo</span>
+                        </div>
+                    </article>
+                </div>
+            }
+        </div>
+    </section>
 }

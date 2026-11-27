@@ -5,6 +5,7 @@ using SistemaGastos.Application.Features.Transactions.Commands;
 using SistemaGastos.Application.Features.Transactions.Queries;
 using SistemaGastos.Application.Features.CreditCardTransactions.Queries;
 using SistemaGastos.Application.Features.CreditCardTransactions.Commands;
+using SistemaGastos.Application.Features.FixedExpense.Commands;
 
 namespace SistemaGastos.Controllers;
 
@@ -15,6 +16,8 @@ public class CreditCardTransactionController(IMediator mediator, ICurrentUserSer
     public async Task<IActionResult> Index()
     {
         var userId = currentUser.UserId ?? 0;
+        var today = DateTime.Today;
+        await mediator.Send(new SyncCreditCardFixedExpensesCommand(userId, today.Year, today.Month));
         var viewModel = await mediator.Send(new GetCreditCardIndexQuery(userId));
         return View(viewModel);
     }
@@ -42,7 +45,7 @@ public class CreditCardTransactionController(IMediator mediator, ICurrentUserSer
         }
         catch (Exception ex)
         {
-            return Json(new { success = false, message = ex.Message });
+            return Json(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) });
         }
     }
 
@@ -58,7 +61,7 @@ public class CreditCardTransactionController(IMediator mediator, ICurrentUserSer
                 ? Json(new { success = true })
                 : Json(new { success = false, message = "No se encontró la transacción" });
         }
-        catch (Exception ex) { return Json(new { success = false, message = ex.Message }); }
+        catch (Exception ex) { return Json(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) }); }
     }
 
     [HttpDelete]
@@ -66,28 +69,30 @@ public class CreditCardTransactionController(IMediator mediator, ICurrentUserSer
     {
         try
         {
+            var today = DateTime.Today;
+            await mediator.Send(new SyncCreditCardFixedExpensesCommand(currentUser.UserId ?? 0, today.Year, today.Month));
             var success = await mediator.Send(new DeleteTransactionsCommand(ids));
             return Json(new { success = success });
         }
-        catch (Exception ex) { return Json(new { success = false, message = ex.Message }); }
+        catch (Exception ex) { return Json(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) }); }
     }
 
     [HttpGet]
     public async Task<IActionResult> GetDatosTransaccionesTC(
         int limit = 10, int offset = 0, string keyword = "", int? categoryID = null,
         string? categoryName = null, int? personID = null, int? installments = null,
-        bool? fixedType = null, DateTime? dateFrom = null, DateTime? dateTo = null)
+        bool? fixedType = null, DateTime? dateFrom = null, DateTime? dateTo = null, int? accountID = null)
     {
         try
         {
             var result = await mediator.Send(new GetCreditCardTransactionsQuery(
                 keyword, limit, offset, categoryID, categoryName, personID, installments,
-                fixedType, dateFrom, dateTo));
+                fixedType, dateFrom, dateTo, accountID));
             return Json(new { results = result.Results, total = result.Total, totals = result.Totals });
         }
         catch (Exception ex)
         {
-            return StatusCode(500, new { message = ex.Message });
+            return StatusCode(500, new { message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) });
         }
     }
 
@@ -187,7 +192,7 @@ public class CreditCardTransactionController(IMediator mediator, ICurrentUserSer
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { success = false, message = ex.Message });
+            return BadRequest(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) });
         }
     }
 
@@ -214,7 +219,7 @@ public class CreditCardTransactionController(IMediator mediator, ICurrentUserSer
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { success = false, message = ex.Message });
+            return BadRequest(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) });
         }
     }
 }

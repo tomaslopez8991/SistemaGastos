@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using SistemaGastos.Application.Features.FixedExpense.Commands;
 
 namespace SistemaGastos.Application.Features.FixedExpense.Handlers;
@@ -13,7 +13,9 @@ public class SaveFixedExpenseHandler(IMediator mediator)
             // Actualizar
             var updateCommand = new UpdateFixedExpenseCommand
             {
+                Year = request.Dto.Year, Month = request.Dto.Month,
                 ID = request.Dto.ID,
+                LoanTerms = request.Dto.LoanTerms,
                 UserID = request.UserID,
                 Name = request.Dto.Name,
                 Amount = request.Dto.Amount,
@@ -37,6 +39,7 @@ public class SaveFixedExpenseHandler(IMediator mediator)
             // Crear
             var createCommand = new CreateFixedExpenseCommand
             {
+                LoanTerms = request.Dto.LoanTerms,
                 UserID = request.UserID,
                 Name = request.Dto.Name,
                 Amount = request.Dto.Amount,

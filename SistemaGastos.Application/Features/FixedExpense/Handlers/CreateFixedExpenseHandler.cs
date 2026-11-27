@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using SistemaGastos.Application.Features.FixedExpense.Commands;
 using SistemaGastos.Application.Interfaces;
 
@@ -9,6 +9,7 @@ public class CreateFixedExpenseHandler(IApplicationDbContext context)
 {
     public async Task<int> Handle(CreateFixedExpenseCommand request, CancellationToken cancellationToken)
     {
+        await SistemaGastos.Application.Helpers.OwnershipGuard.LinksAsync(context, request.UserID, request.AccountID, request.CategoryID, request.PersonID, cancellationToken);
         var expense = new SistemaGastos.Domain.Models.FixedExpense
         {
             UserID = request.UserID,
@@ -27,6 +28,9 @@ public class CreateFixedExpenseHandler(IApplicationDbContext context)
             ExcludedDays = request.ExcludedDays
         };
 
+        await SistemaGastos.Application.Helpers.LoanProjectionHelper.ConfigureFixedExpenseAsync(context, expense, request.LoanTerms,
+            request.Amount, request.Name, request.Currency, request.AccountID, request.CategoryID, request.StartDate,
+            request.PaymentDay, request.DistributionEndDay, request.PersonID, cancellationToken);
         await context.FixedExpense.AddAsync(expense, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
 

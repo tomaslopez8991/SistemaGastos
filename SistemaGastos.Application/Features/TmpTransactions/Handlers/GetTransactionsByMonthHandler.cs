@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.DTOs;
 using SistemaGastos.Application.Features.TmpTransactions.Queries;
@@ -23,6 +23,7 @@ public class GetTransactionsByMonthHandler(IApplicationDbContext context)
 
         var transactions = await context.TmpTransaction
             .AsNoTracking()
+            .Include(t => t.Loan)
             .Include(t => t.Category)
             .Include(t => t.Account)
             .Where(t => t.UserID == request.UserID
@@ -51,10 +52,12 @@ public class GetTransactionsByMonthHandler(IApplicationDbContext context)
                     var amountFmt = t.Currency == "USD"
                         ? $"{sign}USD {amount:N2}"
                         : sign + amount.ToString("C", culture);
-                    var description = dist.Count > 1 ? $"{t.Description} (día {idx + 1}/{dist.Count})" : t.Description;
+                    var description = t.Loan != null ? $"{t.Description} · cuota {t.LoanInstallmentNumber}/{t.Loan.TotalInstallments}" : dist.Count > 1 ? $"{t.Description} (día {idx + 1}/{dist.Count})" : t.Description;
 
                     return new TmpTransactionDto
                     {
+                        Loan = t.Loan == null ? null : LoanProjectionHelper.Summary(t.Loan),
+                        LoanInstallmentNumber = t.LoanInstallmentNumber,
                         ID = t.ID,
                         Description = description,
                         Amount = amount,

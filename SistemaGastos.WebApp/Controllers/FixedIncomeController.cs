@@ -24,10 +24,10 @@ public class FixedIncomeController(IMediator mediator, ICurrentUserService curre
     }
 
     [HttpGet("GetForm/{id?}")]
-    public async Task<IActionResult> GetForm(int? id)
+    public async Task<IActionResult> GetForm(int? id, int? year, int? month)
     {
         int userID = currentUser.UserId ?? 0;
-        var formData = await mediator.Send(new GetFixedIncomeFormQuery(userID, id));
+        var formData = await mediator.Send(new GetFixedIncomeFormQuery(userID, id, year, month));
         return PartialView("~/Views/FixedIncome/_FixedIncomeForm.cshtml", formData);
     }
 
@@ -50,7 +50,7 @@ public class FixedIncomeController(IMediator mediator, ICurrentUserService curre
     public async Task<ActionResult<Response<ReceiptResultDto>>> ReceiveNow([FromBody] ReceiveNowRequest req)
     {
         int userID = currentUser.UserId ?? 0;
-        var result = await mediator.Send(new ProcessFixedIncomeReceiptCommand(req.Id, userID, req.Amount, req.AccountID, req.Day));
+        var result = await mediator.Send(new ProcessFixedIncomeReceiptCommand(req.Id, userID, req.Amount, req.AccountID, req.Day, req.OccurrenceDate));
         return Ok(Response<ReceiptResultDto>.Ok(result, result.Message));
     }
 
@@ -97,4 +97,5 @@ public class ReceiveNowRequest
     public decimal? Amount { get; set; }
     public int? AccountID { get; set; }
     public int? Day { get; set; }
+    public DateTime? OccurrenceDate { get; set; }
 }

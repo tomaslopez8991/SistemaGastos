@@ -94,7 +94,7 @@
                                 <strong class="@(setting.CurrentBalance < 0 ? "text-danger" : "text-success")">@setting.CurrentBalance.ToString("C", culture)</strong>
                             </div>
                             <div class="interest-summary-item">
-                                <span>Interés acumulado</span>
+                                <span>Interés de @DateTime.Today.ToString("MMMM yyyy", culture) al último cierre diario</span>
                                 <strong>@setting.CumulativeInterest.ToString("C", culture)</strong>
                             </div>
                             <div class="interest-summary-item">
@@ -106,7 +106,7 @@
                                 <strong>@setting.AccruedStampTax.ToString("C", culture)</strong>
                             </div>
                             <div class="interest-summary-item is-total">
-                                <span>Próximo cargo estimado</span>
+                                <span>Total devengado del mes al último cierre diario</span>
                                 <strong>@setting.EstimatedTotal.ToString("C", culture)</strong>
                             </div>
                         </div>
@@ -131,7 +131,7 @@
                                 {
                                     <div class="table-responsive interest-table-wrap">
                                         <table class="table table-hover align-middle mb-0">
-                                            <thead><tr><th>Fecha</th><th class="text-end">Saldo de cierre</th><th class="text-end">Días</th><th class="text-end">Interés del día</th><th class="text-end">Acumulado</th></tr></thead>
+                                            <thead><tr><th>Fecha</th><th class="text-end">Saldo de cierre</th><th class="text-end">Días</th><th class="text-end">Interés del día</th><th class="text-end">Acumulado del mes</th></tr></thead>
                                             <tbody>
                                             @foreach (var log in logs)
                                             {

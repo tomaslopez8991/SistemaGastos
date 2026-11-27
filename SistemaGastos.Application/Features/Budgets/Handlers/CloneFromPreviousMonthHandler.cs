@@ -26,7 +26,10 @@ public class CloneFromPreviousMonthHandler(IApplicationDbContext context)
             CategoryID = b.CategoryID,
             AmountLimit = b.AmountLimit,
             PeriodMonth = request.TargetMonth,
-            PeriodYear = request.TargetYear
+            PeriodYear = request.TargetYear,
+            DistributionMode = b.DistributionMode,
+            DistributionDays = b.DistributionDays == null ? null : string.Join(",", b.DistributionDays.Split(',')
+                .Select(int.Parse).Where(day => day <= DateTime.DaysInMonth(request.TargetYear, request.TargetMonth)))
         });
 
         context.Budget.AddRange(newBudgets);

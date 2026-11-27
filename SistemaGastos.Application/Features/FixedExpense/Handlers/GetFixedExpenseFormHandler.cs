@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.DTOs;
@@ -47,13 +47,35 @@ public class GetFixedExpenseFormHandler(IApplicationDbContext context, IMapper m
             // Edición: cargar gasto existente
             var expense = await context.FixedExpense
                 .AsNoTracking()
+                .Include(x => x.Loan)
                 .Include(x => x.Account)
                 .Include(x => x.Category)
                 .FirstOrDefaultAsync(x => x.ID == request.ID.Value && x.UserID == request.UserID, cancellationToken);
 
             if (expense != null)
             {
+                var loanPaymentDay = expense.PaymentDay;
+                var firstPendingDate = expense.Loan == null ? expense.StartDate : SistemaGastos.Application.Helpers.LoanProjectionHelper.FirstPendingDate(expense);
+                if (request.Year.HasValue && request.Month.HasValue)
+                {
+                    var rows = await context.ProjectionScheduleOverride.AsNoTracking()
+                        .Where(o => o.UserID == request.UserID && o.YearMonth == $"{request.Year:D4}-{request.Month:D2}")
+                        .ToListAsync(cancellationToken);
+                    expense.Amount = SistemaGastos.Application.Helpers.MonthlyProjectionHelper.Amount(rows, "GastoFijo", expense.ID, expense.Amount);
+                    expense.PaymentDay = SistemaGastos.Application.Helpers.MonthlyProjectionHelper.Day(rows,
+                        expense.CreditCardAccountID.HasValue ? "TarjetaCredito" : "GastoFijo",
+                        expense.CreditCardAccountID ?? expense.ID, expense.PaymentDay, request.Year.Value, request.Month.Value);
+                }
                 formDto.Expense = mapper.Map<FixedExpenseDto>(expense);
+                if (expense.Loan != null)
+                {
+                    formDto.Expense.StartDate = firstPendingDate;
+                    formDto.Expense.Loan = SistemaGastos.Application.Helpers.LoanProjectionHelper.Summary(expense.Loan);
+                    formDto.Expense.LoanTerms = new LoanTermsDto {
+                        OriginalPrincipal = expense.Loan.OriginalPrincipal, PaymentDay = loanPaymentDay,
+                        TotalInstallments = expense.Loan.TotalInstallments, RemainingInstallments = expense.Loan.RemainingInstallments,
+                        PayoffAmount = expense.Loan.PayoffAmount, PayoffQuoteDate = expense.Loan.PayoffQuoteDate };
+                }
             }
         }
         else

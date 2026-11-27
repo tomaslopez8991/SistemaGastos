@@ -29,5 +29,9 @@ namespace SistemaGastos.Domain.Models
 
         public int PeriodMonth { get; set; }
         public int PeriodYear { get; set; }
+        [MaxLength(20)]
+        public string DistributionMode { get; set; } = "None";
+        [MaxLength(100)]
+        public string? DistributionDays { get; set; }
     }
 }

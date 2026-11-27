@@ -12,6 +12,7 @@ public class SaveFixedIncomeHandler(IMediator mediator)
         {
             var update = new UpdateFixedIncomeCommand
             {
+                Year = request.Dto.Year, Month = request.Dto.Month,
                 ID = request.Dto.ID,
                 UserID = request.UserID,
                 Name = request.Dto.Name,

@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
     const $container = $('#accounts-container');
     if ($container.length === 0) return;
 
@@ -153,10 +153,10 @@
                             ${formatMoney(acc.balance, acc.currency)}
                         </div>
 
-                        ${(acc.type === 'TarjetaCredito' || acc.type === 4) && acc.effectiveMinimumPayment ? `
+                        ${(acc.type === 'TarjetaCredito' || acc.type === 4) && acc.effectiveMinimumPayment != null ? `
                         <div class="small text-warning mt-1">
                             <i class="fa-solid fa-circle-exclamation me-1"></i>
-                            Pago mínimo: ${formatMoney(acc.effectiveMinimumPayment, acc.currency)}
+                            ${acc.minimumPaymentIsEstimated ? 'Mínimo estimado' : 'Pago mínimo'}${acc.minimumPaymentYearMonth ? ' · ' + acc.minimumPaymentYearMonth : ''}: ${formatMoney(acc.effectiveMinimumPayment, acc.currency)}
                         </div>` : ''}
                     </div>
 
@@ -242,7 +242,8 @@
             Swal.fire({
                 title: isEdit ? 'Editar Cuenta' : 'Nueva Cuenta',
                 html: html,
-                width: '600px',
+                width: '760px',
+                customClass: { htmlContainer: 'cc-config-form-body' },
                 showCancelButton: true,
                 confirmButtonText: '<i class="fas fa-save me-1"></i> Guardar',
                 cancelButtonText: 'Cancelar',
@@ -265,6 +266,11 @@
 
                     $ddlType.off('change').on('change', toggleCardFields);
                     toggleCardFields();
+                    $('#cc-rule-santander').on('click', () => {
+                        $('#cc-rule-enabled').prop('checked', true);
+                        const values={ChargesPercentage:100,PreviousBalancePercentage:4,ShortPurchasesPercentage:4,MediumPurchasesPercentage:10,LongPurchasesPercentage:50,CashAdvancePercentage:100,ExcessPercentage:100,UnpaidMinimumPercentage:100};
+                        Object.entries(values).forEach(([key,value])=>$('#cc-rule-'+key).val(value));
+                    });
                 },
                 preConfirm: () => {
                     // PARSEAMOS A NÚMERO
@@ -280,12 +286,18 @@
                     const financingVatRateInput = $('#CreditCardFinancingVatRate').val();
                     const stampTaxRateInput = $('#CreditCardStampTaxRate').val();
 
+                    const ruleNumber = key => { const value=$('#cc-rule-'+key).val();return value==='' || value==null?null:Number(value); };
+                    const cardRules = {UseComponentMinimum:$('#cc-rule-enabled').is(':checked'),UseMonthlyRate:$('#cc-rule-monthly').is(':checked')};
+                    ['PurchaseLimit','FinancingLimit','FinancingMonthlyRate','PenaltyAnnualRate','EstimatedExchangeRate','UsdPerceptionRate','ChargesPercentage','PreviousBalancePercentage','ShortPurchasesPercentage','MediumPurchasesPercentage','LongPurchasesPercentage','CashAdvancePercentage','ExcessPercentage','UnpaidMinimumPercentage'].forEach(key=>cardRules[key]=ruleNumber(key));
                     var data = {
+                        CreditCardConfiguration: typeId===4?cardRules:null,
                         ID: parseInt($('#ID').val()) || 0,
+                        ConfirmStatementMinimum: $('#ConfirmStatementMinimum').is(':checked'),
                         Name: $('#Name').val(),
                         Type: typeId, // Ahora es un int
                         Currency: $('#Currency').val(),
                         Balance: parseFloat($('#Balance').val()) || 0,
+                        BalanceWarningThreshold: $('#BalanceWarningThreshold').val().trim() === '' ? null : Number($('#BalanceWarningThreshold').val()),
                         ClosingDay: closingInput ? parseInt(closingInput) : null,
                         DueDay: dueInput ? parseInt(dueInput) : null,
                         DueMonthOffset: dueMonthOffsetInput !== undefined && dueMonthOffsetInput !== '' ? parseInt(dueMonthOffsetInput) : null,
@@ -299,6 +311,10 @@
                         CreditCardStampTaxRate: stampTaxRateInput ? parseFloat(stampTaxRateInput) : 1.2
                     };
 
+                    if (data.ConfirmStatementMinimum && data.MinimumPaymentManualOverride == null) {
+                        Swal.showValidationMessage('Ingresá el mínimo informado por el banco para confirmarlo.');
+                        return false;
+                    }
                     if (!data.Name || !data.Currency || !data.Type) {
                         Swal.showValidationMessage('Nombre, Tipo y Moneda son obligatorios');
                         return false;

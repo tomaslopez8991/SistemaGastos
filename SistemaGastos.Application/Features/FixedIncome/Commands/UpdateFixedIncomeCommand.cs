@@ -4,6 +4,8 @@ namespace SistemaGastos.Application.Features.FixedIncome.Commands;
 
 public record UpdateFixedIncomeCommand : IRequest<bool>
 {
+    public int? Year { get; init; }
+    public int? Month { get; init; }
     public int ID { get; init; }
     public int UserID { get; init; }
     public string Name { get; init; } = string.Empty;

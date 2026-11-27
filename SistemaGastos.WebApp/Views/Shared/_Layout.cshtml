@@ -1,4 +1,4 @@
-﻿@using SistemaGastos.Application.Interfaces
+@using SistemaGastos.Application.Interfaces
 @inject ICurrentUserService CurrentUser
 
 <!DOCTYPE html>
@@ -9,6 +9,7 @@
     <title>@ViewData["Title"] - Sistema Gastos</title>
 
     <script src="~/js/color-modes.js"></script>
+    <script src="~/js/AmountPrivacy.js" asp-append-version="true"></script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -91,14 +92,6 @@
                     <div class="nav-section-title">Finanzas</div>
                     <ul class="nav-list">
                         <li>
-                            <a asp-controller="Transaction" asp-action="Index" class="nav-item">
-                                <div class="nav-icon">
-                                    <i class="fa-solid fa-money-bill-transfer"></i>
-                                </div>
-                                <span class="nav-text">Movimientos</span>
-                            </a>
-                        </li>
-                        <li>
                             <a asp-controller="Account" asp-action="Index" class="nav-item">
                                 <div class="nav-icon">
                                     <i class="fa-solid fa-building-columns"></i>
@@ -112,14 +105,6 @@
                                     <i class="fa-regular fa-credit-card"></i>
                                 </div>
                                 <span class="nav-text">Tarjetas de crédito</span>
-                            </a>
-                        </li>
-                        <li>
-                            <a asp-controller="Person" asp-action="Index" class="nav-item">
-                                <div class="nav-icon">
-                                    <i class="fa-solid fa-hand-holding-dollar"></i>
-                                </div>
-                                <span class="nav-text">Cuentas por cobrar</span>
                             </a>
                         </li>
                     </ul>
@@ -273,6 +258,10 @@
                     </div>
                 }
 
+                <button class="btn btn-icon" id="amount-privacy-toggle" type="button" title="Ocultar importes" aria-label="Ocultar importes" aria-pressed="false">
+                    <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                </button>
+
                 <!-- Theme Switcher -->
                 <div class="dropdown">
                     <button class="btn btn-icon" id="bd-theme" type="button" data-bs-toggle="dropdown" aria-label="Toggle theme">
@@ -357,10 +346,9 @@
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow border-0">
                         <li>
-                            <a class="dropdown-item text-danger" asp-controller="Auth" asp-action="Logout">
-                                <i class="fa-solid fa-right-from-bracket me-2"></i>
-                                Cerrar sesión
-                            </a>
+                            <form asp-controller="Auth" asp-action="Logout" method="post" data-turbo="false">
+                                <button type="submit" class="dropdown-item text-danger"><i class="fa-solid fa-right-from-bracket me-2"></i>Cerrar sesión</button>
+                            </form>
                         </li>
                     </ul>
                 </div>

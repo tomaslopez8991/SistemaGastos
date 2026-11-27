@@ -10,7 +10,8 @@ public class DeleteBudgetHandler(IApplicationDbContext context)
     public async Task<bool> Handle(DeleteBudgetCommand request, CancellationToken cancellationToken)
     {
         var budget = await context.Budget.FindAsync([request.Id], cancellationToken);
-        if (budget == null) return true;
+        if (budget == null || budget.UserID != request.UserId
+            || budget.PeriodMonth != request.Month || budget.PeriodYear != request.Year) return false;
 
         context.Budget.Remove(budget);
         await context.SaveChangesAsync(cancellationToken);

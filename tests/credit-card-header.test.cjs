@@ -1,0 +1,33 @@
+﻿const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync('SistemaGastos.WebApp/wwwroot/js/CreditCardTransactions.js', 'utf8');
+const start = source.indexOf('    async function actualizarTotalesHeader(');
+const end = source.indexOf('    function recargarTablaYTotales()', start);
+const displayed = new Map();
+const calls = [];
+let pending = { totalArs: 8677484.11, totalUsd: 117.80, fijoArs: 100, fijoUsd: 10, varArs: 20, varUsd: 2 };
+const $ = selector => ({ text: value => displayed.set(selector, value), css: () => {}, html: () => {} });
+$.get = async url => { calls.push(url); return pending; };
+const money = { format: value => Math.round(value * 100) / 100 };
+const context = vm.createContext({ window: {}, $, config: { urls: { totals: '/totals' } }, fetchDolarBolsa: async () => 1540.6, fmtARS: money, fmtUSD: money, console });
+vm.runInContext(source.slice(start, end), context);
+(async () => {
+    // La respuesta de la grilla ya no reemplaza el saldo del resumen.
+    context.filtered = { totalArs: 2571239.19, totalUsd: 6848.78, fixedArs: 300, fixedUsd: 1, variableArs: 50, variableUsd: 0 };
+    await vm.runInContext('actualizarTotalesHeader(filtered)', context);
+    assert.equal(calls.length, 1);
+    assert.equal(displayed.get('#statTotalArs'), 2571239.19);
+    assert.equal(displayed.get('#statTotalUsd'), 6848.78);
+    assert.equal(displayed.get('#statTotalGlobal'), 13122469.66);
+    assert.equal(displayed.get('#hero-total-fijo'), 1840.60);
+    assert.equal(displayed.get('#hero-total-var'), 50);
+    console.log('PASS Header and composition use filtered consumption totals');
+    pending = { ...pending, totalArs: 100, totalUsd: 0 };
+    await vm.runInContext('actualizarTotalesHeader()', context);
+    assert.equal(displayed.get('#statTotalArs'), 120);
+    assert.equal(displayed.get('#hero-total-fijo'), 15506);
+    assert.equal(displayed.get('#hero-total-var'), 3101.2);
+    assert.equal(calls.length, 2);
+    console.log('PASS Header fallback uses consumption totals rather than previous statement debt');
+})().catch(error => { console.error(error); process.exitCode = 1; });

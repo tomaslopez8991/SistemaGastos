@@ -1,7 +1,12 @@
-﻿namespace SistemaGastos.Application.DTOs;
+namespace SistemaGastos.Application.DTOs;
 
 public class FixedExpenseDto
 {
+    public LoanTermsDto? LoanTerms { get; set; }
+    public LoanSummaryDto? Loan { get; set; }
+    public int? LoanInstallmentNumber { get; set; }
+    public int? Year { get; set; }
+    public int? Month { get; set; }
     public int ID { get; set; }
     public string Name { get; set; } = string.Empty;
     public decimal Amount { get; set; }

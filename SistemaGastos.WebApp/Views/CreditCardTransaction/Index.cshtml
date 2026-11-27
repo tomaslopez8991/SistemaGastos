@@ -1,4 +1,4 @@
-﻿@{
+@{
     ViewData["Title"] = "Tarjetas de crédito";
     Layout = "~/Views/Shared/_Layout.cshtml";
 }
@@ -7,6 +7,7 @@
 @Html.AntiForgeryToken()
 
 <div id="credit-card-container"
+     data-url-card-simulation="@Url.Content("~/CreditCardSimulation")"
      data-url-list="@Url.Action("GetDatosTransaccionesTC", "CreditCardTransaction")"
      data-url-create="@Url.Action("Create", "CreditCardTransaction")"
      data-url-edit="@Url.Action("Edit", "CreditCardTransaction")"
@@ -38,6 +39,8 @@
                     disabled>
                 <i class="fas fa-trash"></i>Borrar seleccionados
             </button>
+            <button type="button" class="btn btn-outline-primary btn-sm open-credit-card-simulation">Simular pagos y próximos 6 resúmenes</button>
+            <button id="btnCrearMasivo" type="button" class="btn btn-outline-primary btn-sm">Carga múltiple</button>
             <button id="btnCrear"
                     class="btn btn-primary btn-sm d-flex align-items-center gap-2"
                     data-intro="Registrá un consumo con tarjeta desde acá. <span class='tut-action'>→ Tocá <strong>+ Nuevo movimiento</strong>. Completá: <strong>Descripción</strong> (ej: Netflix), <strong>Tarjeta</strong>, <strong>Monto cuota</strong>, <strong>Fecha</strong>, <strong>Categoría</strong> y <strong>Cuotas</strong>. Luego Guardar.</span>"
@@ -49,18 +52,18 @@
 
     @* Stats rápidas *@
     <div class="cc-stat-row"
-         data-intro="Tu deuda total en tarjetas. El total estimado convierte los montos USD al dólar bolsa actual."
+         data-intro="Total de los consumos que cumplen los filtros. El total estimado convierte los montos USD al dólar bolsa actual."
          data-step="3">
         <div class="cc-stat-card">
-            <div class="cc-stat-label"><i class="fas fa-money-bill-1 me-1"></i>Total ARS</div>
+            <div class="cc-stat-label"><i class="fas fa-money-bill-1 me-1"></i>Consumos filtrados ARS</div>
             <div class="cc-stat-value cc-expense" id="statTotalArs">$ —</div>
         </div>
         <div class="cc-stat-card">
-            <div class="cc-stat-label"><i class="fas fa-dollar-sign me-1"></i>Total USD</div>
+            <div class="cc-stat-label"><i class="fas fa-dollar-sign me-1"></i>Consumos filtrados USD</div>
             <div class="cc-stat-value cc-blue" id="statTotalUsd">U$S —</div>
         </div>
         <div class="cc-stat-card">
-            <div class="cc-stat-label"><i class="fas fa-calculator me-1"></i>Total estimado (ARS)</div>
+            <div class="cc-stat-label"><i class="fas fa-calculator me-1"></i>Consumos filtrados (ARS)</div>
             <div class="cc-stat-value cc-expense" id="statTotalGlobal">$ —</div>
         </div>
         <div class="cc-stat-card">
@@ -69,12 +72,17 @@
         </div>
     </div>
 
+    <details class="border rounded p-3 mb-3">
+        <summary class="fw-semibold">Resúmenes guardados e intereses (fuera de los totales de consumos)</summary>
+        <div id="ccStatementDetails" class="mt-2">Cargando composición de resúmenes…</div>
+    </details>
+
     @* Barra de composición de deuda *@
     <div class="cc-debt-card"
-         data-intro="Cuánto de tu deuda es fijo (cuotas pactadas) y cuánto es variable. A más azul, más predecible el gasto."
+         data-intro="Cómo se componen tus consumos vigentes entre cargos fijos y variables. El saldo pendiente superior también descuenta pagos parciales."
          data-step="4">
         <div class="cc-debt-header">
-            <span class="cc-debt-title">Composición de deuda</span>
+            <span class="cc-debt-title">Composición de consumos vigentes</span>
             <span class="cc-dolar-badge" id="dolarBadge">Dólar bolsa: —</span>
         </div>
         <div class="cc-progress-track">
@@ -100,8 +108,19 @@
     <div class="cc-filter-bar" aria-label="Filtros de consumos">
         <div class="cc-filter-heading"><span><i class="fa-solid fa-filter me-2"></i>Filtros</span><button type="button" class="btn btn-link btn-sm" id="ccClearFilters">Limpiar</button></div>
         <div class="cc-filter-grid">
+            <div class="cc-filter-account"><label for="ccFilterAccount">Tarjeta</label>
+                <select class="form-select form-select-sm" id="ccFilterAccount">
+                    <option value="">Todas las tarjetas</option>
+                    @foreach (var card in Model.Accounts.Where(a => a.Type == SistemaGastos.Domain.Enums.AccountType.TarjetaCredito).OrderBy(a => a.CreditCardGroupName ?? a.Name).ThenBy(a => a.Currency))
+                    {
+                        var cardLabel = string.IsNullOrWhiteSpace(card.CreditCardGroupName) || string.Equals(card.CreditCardGroupName, card.Name, StringComparison.OrdinalIgnoreCase)
+                            ? card.Name : $"{card.CreditCardGroupName} · {card.Name}";
+                        <option value="@card.ID">@cardLabel · @card.Currency</option>
+                    }
+                </select>
+            </div>
             <div><label for="ccFilterCategory">Categoría</label><select class="form-select form-select-sm" id="ccFilterCategory"><option value="">Todas</option>@foreach (var category in Model.Categories) { <option value="@category.ID">@category.Name</option> }</select></div>
-            <div><label for="ccFilterPerson">Persona</label><select class="form-select form-select-sm" id="ccFilterPerson"><option value="">Todas</option>@foreach (var person in Model.Persons) { <option value="@person.ID">@person.Name</option> }</select></div>
+            <div><label for="ccFilterPerson">Persona</label><select class="form-select form-select-sm" id="ccFilterPerson"><option value="">Todas</option><option value="0">Yo</option>@foreach (var person in Model.Persons) { <option value="@person.ID">@person.Name</option> }</select></div>
             <div><label for="ccFilterInstallments">Cuotas</label><select class="form-select form-select-sm" id="ccFilterInstallments"><option value="">Todas</option><option value="1">Sin cuotas</option>@for (var i = 2; i <= 24; i++) { <option value="@i">@i cuotas</option> }</select></div>
             <div><label for="ccFilterType">Tipo</label><select class="form-select form-select-sm" id="ccFilterType"><option value="">Todos</option><option value="true">Fijo</option><option value="false">Variable</option></select></div>
             <div><label for="ccFilterDateFrom">Desde</label><input type="date" class="form-control form-control-sm" id="ccFilterDateFrom"></div>
@@ -200,5 +219,7 @@
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/CreditCardSimulation.js" asp-append-version="true"></script>
+    <script src="~/js/CreditCardStatementDetail.js" asp-append-version="true"></script>
     <script src="~/js/CreditCardTransactions.js" asp-append-version="true"></script>
 }

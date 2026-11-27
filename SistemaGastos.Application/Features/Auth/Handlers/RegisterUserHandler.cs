@@ -15,10 +15,14 @@ public class RegisterUserHandler(
 {
     public async Task<bool> Handle(RegisterUserCommand request, CancellationToken cancellationToken)
     {
-        var username = request.Username.Trim();
-        var email = request.Email.Trim().ToLowerInvariant();
+        SecurityHelper.ValidateNewPassword(request.Password);
+        var username = request.Username?.Trim() ?? "";
+        if (username.Length < 3 || username.Length > 50 || username.Any(char.IsControl))
+            throw new FluentValidation.ValidationException("El usuario debe tener entre 3 y 50 caracteres.");
+        await using var transaction = await context.BeginSerializableTransactionAsync(cancellationToken);
+        var email = SecurityHelper.NormalizeEmail(request.Email);
         var exists = await context.Login.AnyAsync(
-            u => !u.IsDeleted && (u.Username == username || u.Email.ToLower() == email),
+            u => !u.IsDeleted && (u.Username.ToLower() == username.ToLower() || u.Email.ToLower() == email || u.PendingEmail == email),
             cancellationToken);
 
         if (exists)
@@ -61,6 +65,7 @@ public class RegisterUserHandler(
             throw;
         }
 
+        if (transaction != null) await transaction.CommitAsync(cancellationToken);
         return true;
     }
 }

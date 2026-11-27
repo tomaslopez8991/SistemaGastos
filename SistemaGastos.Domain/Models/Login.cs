@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 
 namespace SistemaGastos.Domain.Models
@@ -32,6 +32,10 @@ namespace SistemaGastos.Domain.Models
         public bool IsDeleted { get; set; }
         public DateTime? DeletedAt { get; set; }
 
+        [MaxLength(100)] public string? PendingEmail { get; set; }
+        [ConcurrencyCheck, MaxLength(32)] public string SessionVersion { get; set; } = Guid.NewGuid().ToString("N");
+        [ConcurrencyCheck] public int FailedLoginAttempts { get; set; }
+        public DateTime? LockoutUntilUtc { get; set; }
         public string? ResetToken { get; set; }
         public DateTime? ResetTokenExpiry { get; set; }
     }

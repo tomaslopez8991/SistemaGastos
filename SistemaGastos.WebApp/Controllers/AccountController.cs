@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -37,15 +37,17 @@ public class AccountController(IMediator mediator, ICurrentUserService currentUs
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateAccountDto dto)
     {
-        var id = await mediator.Send(new CreateAccountCommand(dto));
-        return Ok(new Response<int>(id, "Cuenta creada exitosamente."));
+        if(!ModelState.IsValid)return Ok(Response<int>.Fail("Revisá los campos de la cuenta."));
+        try {var id = await mediator.Send(new CreateAccountCommand(dto));return Ok(new Response<int>(id, "Cuenta creada exitosamente."));}
+        catch(ArgumentException e){return Ok(Response<int>.Fail(e.Message));}
     }
 
     [HttpPut]
     public async Task<IActionResult> Edit([FromBody] UpdateAccountDto dto)
     {
-        await mediator.Send(new UpdateAccountCommand(dto));
-        return Ok(new Response<bool>(true, "Cuenta actualizada correctamente."));
+        if(!ModelState.IsValid)return Ok(Response<bool>.Fail("Revisá los campos de la cuenta."));
+        try {var updated=await mediator.Send(new UpdateAccountCommand(dto));return Ok(updated?Response<bool>.Ok(true,"Cuenta actualizada correctamente."):Response<bool>.Fail("No se pudo actualizar la cuenta."));}
+        catch(ArgumentException e){return Ok(Response<bool>.Fail(e.Message));}
     }
 
     [HttpDelete]
@@ -108,7 +110,8 @@ public class AccountController(IMediator mediator, ICurrentUserService currentUs
             req.Amount,
             req.PaymentDate,
             userId,
-            req.FixedExpenseId);
+            req.FixedExpenseId,
+            req.FixedExpenseIds, req.MepRate);
         var result = await mediator.Send(command);
         return Ok(Response<PaymentResultDto>.Ok(result, result.Message));
     }
@@ -119,4 +122,6 @@ public record PayCreditCardRequest(
     int SourceAccountId,
     decimal Amount,
     DateTime PaymentDate,
-    int? FixedExpenseId);
+    int? FixedExpenseId,
+    int[]? FixedExpenseIds = null,
+    decimal? MepRate = null);

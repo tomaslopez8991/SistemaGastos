@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace SistemaGastos.Domain.Models
@@ -28,6 +28,9 @@ namespace SistemaGastos.Domain.Models
         public List<string>? MesesSeleccionados { get; set; }
 
         //Foreign keys
+        public int? LoanID { get; set; }
+        public int? LoanInstallmentNumber { get; set; }
+        public virtual Loan? Loan { get; set; }
         public int AccountID { get; set; }
         public int CategoryID { get; set; }
         public int UserID { get; set; }

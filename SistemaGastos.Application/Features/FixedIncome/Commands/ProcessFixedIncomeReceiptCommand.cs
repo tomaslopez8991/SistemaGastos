@@ -8,4 +8,4 @@ public record ProcessFixedIncomeReceiptCommand(
     int UserID,
     decimal? AmountOverride = null,
     int? AccountID = null,
-    int? ReceiptDay = null) : IRequest<ReceiptResultDto>;
+    int? ReceiptDay = null, DateTime? OccurrenceDate = null) : IRequest<ReceiptResultDto>;

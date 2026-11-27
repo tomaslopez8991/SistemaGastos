@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.Features.Accounts.Commands;
@@ -11,7 +11,10 @@ public class UpdateAccountHandler(IApplicationDbContext context, IMapper mapper,
 {
     public async Task<bool> Handle(UpdateAccountCommand request, CancellationToken cancellationToken)
     {
+        request.Dto.CreditCardConfiguration?.Validate();
         if (user.UserId == null) return false;
+        if (request.Dto.MinimumPaymentManualOverride < 0
+            || (request.Dto.ConfirmStatementMinimum && !request.Dto.MinimumPaymentManualOverride.HasValue)) return false;
 
         var entity = await context.Account
             .FirstOrDefaultAsync(a => a.ID == request.Dto.ID && a.Login.ID == user.UserId, cancellationToken);
@@ -37,7 +40,24 @@ public class UpdateAccountHandler(IApplicationDbContext context, IMapper mapper,
             }
         }
 
+        if (entity.Type == SistemaGastos.Domain.Enums.AccountType.TarjetaCredito
+            && request.Dto.MinimumPaymentManualOverride.HasValue
+            && (entity.MinimumPaymentManualOverride != request.Dto.MinimumPaymentManualOverride || request.Dto.ConfirmStatementMinimum))
+        {
+            var latest = await context.FixedExpense.Where(f => f.UserID == user.UserId
+                && f.CreditCardAccountID == entity.ID && f.StatementClosingDate.HasValue
+                && !f.RolledOverDate.HasValue && !f.LastGeneratedDate.HasValue)
+                .OrderByDescending(f => f.PaymentYearMonth).ThenByDescending(f => f.ID).FirstOrDefaultAsync(cancellationToken);
+            if (latest != null)
+            {
+                latest.StatementMinimumPayment = request.Dto.MinimumPaymentManualOverride;
+                latest.StatementMinimumEstimatedPercentage = null;
+                latest.StatementMinimumDetails = null;
+            }
+        }
+        var existingConfiguration=entity.CreditCardConfigurationJson;
         mapper.Map(request.Dto, entity);
+        if(request.Dto.CreditCardConfiguration==null)entity.CreditCardConfigurationJson=existingConfiguration;
 
         await context.SaveChangesAsync(cancellationToken);
         return true;

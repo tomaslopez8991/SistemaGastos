@@ -14,6 +14,8 @@ public class ToggleFixedExpensePauseHandler(IApplicationDbContext context)
             .FirstOrDefaultAsync(f => f.ID == request.ID && f.UserID == request.UserID, cancellationToken)
             ?? throw new Exception("Gasto fijo no encontrado");
 
+        if (expense.LoanID.HasValue) throw new FluentValidation.ValidationException("Gestioná las cuotas desde el préstamo: editar plan, pagar cuota o cancelar. No se pausa ni elimina como gasto indefinido.");
+
         var key = $"{request.Year}-{request.Month:D2}";
         var paused = string.IsNullOrEmpty(expense.PausedMonths)
             ? new List<string>()

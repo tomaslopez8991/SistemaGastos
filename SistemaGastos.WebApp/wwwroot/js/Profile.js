@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
     const $container = $('#profile-container');
     if ($container.length === 0) return;
 
@@ -18,7 +18,8 @@
     window.updateInfo = function () {
         const data = {
             ID: parseInt($('#userId').val()),
-            Email: $('#inputEmail').val()
+            Email: $('#inputEmail').val(),
+            CurrentPassword: $('#emailCurrentPassword').val()
         };
 
         if (!data.Email) { Swal.fire('Atención', 'El email es obligatorio', 'warning'); return; }
@@ -27,8 +28,9 @@
             url: urls.updateInfo, type: 'POST', contentType: 'application/json',
             data: JSON.stringify(data),
             headers: { 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() },
+            error: (xhr) => Swal.fire('Error', xhr.responseJSON?.message || 'No pudimos completar la solicitud.', 'error'),
             success: (res) => {
-                if (res.success) Toast.fire({ icon: 'success', title: 'Perfil actualizado' });
+                if (res.success) { $('#emailCurrentPassword').val(''); Swal.fire('Revisá tu correo', res.message, 'success'); }
                 else Swal.fire('Error', res.message, 'error');
             }
         });
@@ -49,12 +51,13 @@
             if (result.isConfirmed) {
                 $.ajax({
                     url: urls.updatePass, type: 'POST', contentType: 'application/json',
-                    data: JSON.stringify({ UserID: userId, NewPassword: newPass }),
+                    data: JSON.stringify({ UserID: userId, NewPassword: newPass, CurrentPassword: $('#currentPass').val() }),
                     headers: { 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() },
-                    success: (res) => {
+                    error: (xhr) => Swal.fire('Error', xhr.responseJSON?.message || 'No pudimos completar la solicitud.', 'error'),
+            success: (res) => {
                         if (res.success) {
                             $('#newPass').val(''); $('#confirmPass').val('');
-                            Swal.fire('¡Listo!', 'Contraseña actualizada', 'success');
+                            Swal.fire('¡Listo!', 'Contraseña actualizada. Iniciá sesión nuevamente.', 'success').then(() => window.location.assign('/Auth/Login'));
                         } else Swal.fire('Error', res.message, 'error');
                     }
                 });

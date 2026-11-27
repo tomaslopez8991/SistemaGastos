@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.DTOs;
 using SistemaGastos.Application.Features.Accounts.Queries;
@@ -18,7 +18,7 @@ public class GetTransferTargetsHandler(IApplicationDbContext context, ICurrentUs
     {
         if (user.UserId == null) return [];
 
-        var origin = await context.Account.FindAsync([request.OriginAccountId], cancellationToken);
+        var origin = await context.Account.FirstOrDefaultAsync(a => a.ID == request.OriginAccountId && a.UserID == user.UserId, cancellationToken);
         if (origin == null) return [];
 
         return await context.Account

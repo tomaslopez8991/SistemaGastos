@@ -1,4 +1,4 @@
-﻿@model SistemaGastos.Application.DTOs.FixedExpenseFormDto
+@model SistemaGastos.Application.DTOs.FixedExpenseFormDto
 
 <form id="expenseForm" class="needs-validation" novalidate>
     @Html.AntiForgeryToken()
@@ -28,8 +28,8 @@
         <div class="col-md-3">
             <label class="form-label fw-bold">Moneda</label>
             <select class="form-select form-select-lg" id="Currency" name="Currency">
-                <option value="ARS">ARS $</option>
-                <option value="USD">USD U$S</option>
+                <option value="ARS" selected="@(Model.Expense.Currency == "ARS")">ARS $</option>
+                <option value="USD" selected="@(Model.Expense.Currency == "USD")">USD U$S</option>
             </select>
         </div>
         <div class="col-md-5">
@@ -66,6 +66,21 @@
         </div>
     </div>
 
+    <section class="border rounded p-3 mb-3">
+        <div class="form-check form-switch"><input id="fe-loan-mode" class="form-check-input" type="checkbox" data-linked="@(Model.Expense.Loan != null ? "true" : "false")" @(Model.Expense.LoanTerms != null ? "checked" : "") /><label for="fe-loan-mode" class="form-check-label fw-semibold">Modalidad préstamo</label></div>
+        <div id="fe-loan-fields" hidden>
+            <p class="small text-body-secondary mt-2">El monto mensual es el importe de cada cuota. Indicá la primera cuota pendiente en Fecha de inicio y los valores informados por el banco.</p>
+            @if (Model.Expense.Loan != null) { <p class="small text-body-secondary">La fecha de la primera cuota pertenece al cronograma del préstamo. Reprogramar el día de este mes conserva esa fecha base.</p> }
+            <div class="row g-3">
+                <div class="col-sm-6"><label for="fe-loan-principal" class="form-label">Capital original</label><input id="fe-loan-principal" type="number" min="0.01" step="0.01" class="form-control" value="@(Model.Expense.LoanTerms?.OriginalPrincipal.ToString(System.Globalization.CultureInfo.InvariantCulture))" /></div>
+                <div class="col-sm-3"><label for="fe-loan-total" class="form-label">Cuotas totales</label><input id="fe-loan-total" type="number" min="1" max="600" class="form-control" value="@Model.Expense.LoanTerms?.TotalInstallments" /></div>
+                <div class="col-sm-3"><label for="fe-loan-remaining" class="form-label">Pendientes</label><input id="fe-loan-remaining" type="number" min="1" max="600" class="form-control" value="@Model.Expense.LoanTerms?.RemainingInstallments" /></div>
+                <div class="col-sm-6"><label for="fe-loan-payoff" class="form-label">Monto de cancelación (opcional)</label><input id="fe-loan-payoff" type="number" min="0.01" step="0.01" class="form-control" value="@(Model.Expense.LoanTerms?.PayoffAmount?.ToString(System.Globalization.CultureInfo.InvariantCulture))" /></div>
+                <div class="col-sm-6"><label for="fe-loan-quote" class="form-label">Fecha de cotización</label><input id="fe-loan-quote" type="date" class="form-control" max="@DateTime.Today.ToString("yyyy-MM-dd")" value="@(Model.Expense.LoanTerms?.PayoffQuoteDate?.ToString("yyyy-MM-dd"))" /></div>
+            </div>
+            <p class="small text-body-secondary mt-2 mb-0">La suma de cuotas pendientes incluye sus cargos y no equivale al capital restante. La cotización de cancelación se actualiza después de cada pago. Registrar el préstamo no acredita capital nuevamente.</p>
+        </div>
+    </section>
     <!-- Distribución diaria -->
     <div class="tmp-distribution-box mb-4">
         <div class="tmp-distribution-toggle">

@@ -38,7 +38,14 @@ public class ProcessFixedIncomeReceiptHandler(IApplicationDbContext context, IDo
             income.AccountID = selectedAccount.ID;
         }
 
-        var receiptDate = ResolveReceiptDate(income, request.ReceiptDay);
+        await SistemaGastos.Application.Helpers.OwnershipGuard.LinksAsync(context, request.UserID, income.AccountID, income.CategoryID, income.PersonID, cancellationToken);
+        await OverdueProjectionHelper.EnsureUnmanagedAsync(context,request.UserID,"IngresoFijo",income.ID,request.OccurrenceDate,cancellationToken);
+        var currentMonth = (request.OccurrenceDate ?? DateTime.Today).ToString("yyyy-MM");
+        var monthlyRows = await context.ProjectionScheduleOverride.AsNoTracking()
+            .Where(o => o.UserID == request.UserID && o.YearMonth == currentMonth).ToListAsync(cancellationToken);
+        var effectiveAmount = MonthlyProjectionHelper.Amount(monthlyRows, "IngresoFijo", income.ID, income.Amount);
+
+        var receiptDate = request.OccurrenceDate.HasValue ? DateTime.Now : ResolveReceiptDate(income, request.ReceiptDay);
 
         decimal amountArs;
         if (request.AmountOverride.HasValue)
@@ -47,12 +54,23 @@ public class ProcessFixedIncomeReceiptHandler(IApplicationDbContext context, IDo
         }
         else
         {
-            amountArs = income.Amount;
+            amountArs = effectiveAmount;
             if (income.Currency == "USD")
             {
                 decimal rate = await dolarService.GetDolarBolsaAsync();
-                amountArs = income.Amount * rate;
+                amountArs = effectiveAmount * rate;
             }
+        }
+
+        if (income.PersonID.HasValue && income.CollectionYearMonth != null)
+        {
+            var previouslyReceived = await context.Transaction.Where(t => t.FixedIncomeID == income.ID)
+                .SumAsync(t => t.Amount, cancellationToken);
+            income.ReceivedAmount = Math.Max(income.ReceivedAmount, previouslyReceived);
+            var remaining = Math.Max(0m, effectiveAmount - income.ReceivedAmount);
+            if (!request.AmountOverride.HasValue) amountArs = remaining;
+            if (income.LastGeneratedDate.HasValue || amountArs <= 0m || amountArs > remaining)
+                throw new ArgumentException("El importe debe ser mayor a cero y no superar el saldo pendiente de la cuenta cerrada.");
         }
 
         // Crear transacción de ingreso y sumar al saldo
@@ -65,6 +83,7 @@ public class ProcessFixedIncomeReceiptHandler(IApplicationDbContext context, IDo
             Date = receiptDate,
             AccountID = income.AccountID,
             CategoryID = income.CategoryID,
+            PersonCollectionYearMonth = income.PersonID.HasValue ? income.CollectionYearMonth : null,
             FixedIncomeID = income.ID,
             PersonID = income.PersonID
         };
@@ -86,9 +105,16 @@ public class ProcessFixedIncomeReceiptHandler(IApplicationDbContext context, IDo
             income.ReceivedDays = DistributionHelper.SerializeExcludedDays(receivedDays);
 
             var totalArs = income.Currency == "USD"
-                ? income.Amount * await dolarService.GetDolarBolsaAsync()
-                : income.Amount;
+                ? effectiveAmount * await dolarService.GetDolarBolsaAsync()
+                : effectiveAmount;
             if (income.ReceivedAmount >= totalArs)
+                income.LastGeneratedDate = receiptDate;
+        }
+        else if (income.PersonID.HasValue && income.CollectionYearMonth != null)
+        {
+            income.ReceivedAmount += amountArs;
+            income.ReceiptProgressYearMonth = income.CollectionYearMonth;
+            if (income.ReceivedAmount >= effectiveAmount)
                 income.LastGeneratedDate = receiptDate;
         }
         else
@@ -96,7 +122,8 @@ public class ProcessFixedIncomeReceiptHandler(IApplicationDbContext context, IDo
             income.LastGeneratedDate = receiptDate;
         }
 
-        if (income.PersonID.HasValue && income.Person != null)
+        if (income.PersonID.HasValue && income.Person != null
+            && (income.CollectionYearMonth == null || income.ReceivedAmount >= effectiveAmount))
         {
             var monthKey = income.CollectionYearMonth
                 ?? $"{receiptDate.Year}-{receiptDate.Month:D2}";
@@ -110,8 +137,11 @@ public class ProcessFixedIncomeReceiptHandler(IApplicationDbContext context, IDo
             }
         }
 
+        var managed = request.OccurrenceDate.HasValue && (!request.AmountOverride.HasValue || !income.DistributionEndDay.HasValue || income.ReceivedAmount >= effectiveAmount)
+            ? OverdueProjectionHelper.MarkManaged(context,request.UserID,"IngresoFijo",income.ID,request.OccurrenceDate) : null;
         await context.Transaction.AddAsync(transaction, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
+        if (managed != null) { managed.Amount=transaction.ID; await context.SaveChangesAsync(cancellationToken); }
 
         return new ReceiptResultDto
         {

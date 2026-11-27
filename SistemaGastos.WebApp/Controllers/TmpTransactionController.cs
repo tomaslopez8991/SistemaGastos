@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SistemaGastos.Application.DTOs;
@@ -89,6 +89,7 @@ public class TmpTransactionController(IMediator mediator, ICurrentUserService cu
         {
             var updateCommand = new UpdateTmpTransactionCommand
             {
+                Loan = request.Loan,
                 ID = request.ID,
                 UserID = userID,
                 Description = request.Description,
@@ -119,6 +120,7 @@ public class TmpTransactionController(IMediator mediator, ICurrentUserService cu
             CategoryID = request.CategoryID,
             AccountID = request.AccountID,
             DateTransaction = request.DateTransaction,
+            Loan = request.Loan,
             EsRecurrente = request.EsRecurrente,
             MesesSeleccionados = request.MesesSeleccionados ?? new List<string>(),
             DistributionEndDay = request.DistributionEndDay,
@@ -136,6 +138,14 @@ public class TmpTransactionController(IMediator mediator, ICurrentUserService cu
         }
 
         return Ok(Response<object>.Fail("No se pudo crear la transacción"));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<ActionResult<Response<object>>> SettleLoan([FromBody] SettleLoanRequest request)
+    {
+        await mediator.Send(new SettleLoanCommand(request.LoanID, currentUserService.UserId ?? 0, request.Amount, request.PaymentDate));
+        return Ok(Response<object>.Ok(new { }, "Préstamo cancelado; cuotas pendientes retiradas de la proyección."));
     }
 
     // DELETE: /TmpTransaction/Delete
@@ -156,7 +166,7 @@ public class TmpTransactionController(IMediator mediator, ICurrentUserService cu
     // GET: /TmpTransaction/GetTmpTransactionForm?id=1
     [HttpGet]
     [Route("GetTmpTransactionForm")]
-    public async Task<IActionResult> GetTmpTransactionForm(long? id)
+    public async Task<IActionResult> GetTmpTransactionForm(long? id, int? year, int? month)
     {
         var userID = currentUserService.UserId ?? 0;
 
@@ -165,7 +175,7 @@ public class TmpTransactionController(IMediator mediator, ICurrentUserService cu
             return Unauthorized("Usuario no autenticado");
         }
 
-        var formData = await mediator.Send(new GetTmpTransactionFormQuery(userID, id));
+        var formData = await mediator.Send(new GetTmpTransactionFormQuery(userID, id, year, month));
         return PartialView("_TmpTransactionForm", formData);
     }
 
@@ -192,10 +202,12 @@ public class TmpTransactionController(IMediator mediator, ICurrentUserService cu
     // GET: /TmpTransaction/GetDailyBalances?year=2026&month=6
     [HttpGet]
     [Route("GetDailyBalances")]
-    public async Task<ActionResult<Response<DailyCalendarDto>>> GetDailyBalances(int year, int month)
+    public async Task<ActionResult<Response<DailyCalendarDto>>> GetDailyBalances(int year, int month, int? accountId = null)
     {
         var userID = currentUserService.UserId ?? 0;
-        var data = await mediator.Send(new GetDailyBalancesQuery(userID, year, month));
+        var today = DateTime.Today;
+        await mediator.Send(new SyncCreditCardFixedExpensesCommand(userID, today.Year, today.Month));
+        var data = await mediator.Send(new GetDailyBalancesQuery(userID, year, month, accountId));
         return Ok(Response<DailyCalendarDto>.Ok(data));
     }
 
@@ -232,10 +244,20 @@ public class TmpTransactionController(IMediator mediator, ICurrentUserService cu
         var userID = currentUserService.UserId ?? 0;
         var success = await mediator.Send(new SetCreditCardProjectionScenarioCommand(
             userID, request.AccountID, request.Year, request.Month, request.Mode, request.CustomAmount,
-            request.DistributionStrategy));
+            request.DistributionStrategy, request.ApplyToGroup));
         return Ok(success
             ? Response<bool>.Ok(true, "Escenario de tarjeta actualizado")
             : Response<bool>.Fail("No se pudo actualizar el escenario"));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<ActionResult<Response<bool>>> DismissCalendarItem([FromBody] DismissCalendarItemRequest request)
+    {
+        if (!ModelState.IsValid) return Ok(Response<bool>.Fail("Datos inválidos."));
+        var success = await mediator.Send(new DismissCalendarItemCommand(currentUserService.UserId ?? 0,
+            request.SourceType, request.SourceID, request.Year, request.Month, request.Day));
+        return Ok(success ? Response<bool>.Ok(true, "Pendiente quitado del calendario")
+            : Response<bool>.Fail("Sólo podés quitar un pendiente anterior sin gestionar. Actualizá el calendario."));
     }
 
     [HttpPost]
@@ -245,7 +267,7 @@ public class TmpTransactionController(IMediator mediator, ICurrentUserService cu
         var userID = currentUserService.UserId ?? 0;
         var success = await mediator.Send(new RescheduleProjectionItemCommand(
             userID, request.SourceType, request.SourceID, request.Year, request.Month,
-            request.OriginalDay, request.TargetDay, request.IsDistributed));
+            request.OriginalDay, request.TargetDay, request.IsDistributed, request.ApplyToGroup));
         return Ok(success
             ? Response<bool>.Ok(true, "Movimiento reprogramado para este mes")
             : Response<bool>.Fail("No se pudo reprogramar el movimiento"));
@@ -254,8 +276,11 @@ public class TmpTransactionController(IMediator mediator, ICurrentUserService cu
 }
 
 // DTO para recibir el request del frontend
+public record SettleLoanRequest(int LoanID, decimal Amount, DateTime PaymentDate);
+
 public class CreateTmpTransactionRequest
 {
+    public LoanTermsDto? Loan { get; set; }
     public long ID { get; set; }
     public string Description { get; set; }
     public decimal Amount { get; set; }
@@ -290,6 +315,7 @@ public class SetCreditCardScenarioRequest
     public TcProjectionMode Mode { get; set; }
     public decimal? CustomAmount { get; set; }
     public TcDistributionStrategy DistributionStrategy { get; set; } = TcDistributionStrategy.Weekdays;
+    public bool ApplyToGroup { get; set; }
 }
 
 public class RescheduleProjectionItemRequest
@@ -301,4 +327,7 @@ public class RescheduleProjectionItemRequest
     public int OriginalDay { get; set; }
     public int TargetDay { get; set; }
     public bool IsDistributed { get; set; }
+    public bool ApplyToGroup { get; set; }
 }
+
+public record DismissCalendarItemRequest(string SourceType, long SourceID, int Year, int Month, int Day);

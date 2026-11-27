@@ -10,6 +10,7 @@ public class CreateFixedIncomeHandler(IApplicationDbContext context)
 {
     public async Task<int> Handle(CreateFixedIncomeCommand request, CancellationToken cancellationToken)
     {
+        await SistemaGastos.Application.Helpers.OwnershipGuard.LinksAsync(context, request.UserID, request.AccountID, request.CategoryID, null, cancellationToken);
         var income = new FixedIncomeEntity
         {
             UserID = request.UserID,

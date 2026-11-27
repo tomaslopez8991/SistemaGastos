@@ -1,14 +1,16 @@
-﻿using SistemaGastos.Domain.Enums;
+using SistemaGastos.Domain.Enums;
 using TcProjectionMode = SistemaGastos.Domain.Enums.TcProjectionMode;
 
 namespace SistemaGastos.Application.DTOs;
 
 public record AccountDto
 {
+    public SistemaGastos.Domain.Models.CreditCardConfiguration? CreditCardConfiguration { get; init; }
     public int ID { get; init; }
     public string Name { get; init; } = string.Empty;
     public string Currency { get; init; } = string.Empty;
     public decimal Balance { get; init; }
+    public decimal? BalanceWarningThreshold { get; init; } = -1980000m;
     public string Description { get; init; } = string.Empty;
     public string Cbu { get; init; } = string.Empty;
     public AccountType Type { get; init; }
@@ -19,6 +21,8 @@ public record AccountDto
     public decimal? MinimumPaymentPercentage { get; init; }
     public decimal? MinimumPaymentManualOverride { get; init; }
     public decimal? EffectiveMinimumPayment { get; init; }
+    public bool MinimumPaymentIsEstimated { get; init; }
+    public string? MinimumPaymentYearMonth { get; init; }
     public TcProjectionMode TcProjectionMode { get; init; }
     public decimal? TcCustomPaymentAmount { get; init; }
     public TcDistributionStrategy TcDistributionStrategy { get; init; } = TcDistributionStrategy.Weekdays;
@@ -45,7 +49,9 @@ public record CreateAccountDto(
     TcDistributionStrategy TcDistributionStrategy = TcDistributionStrategy.Weekdays,
     decimal CreditCardFinancingAnnualRate = 77.90m,
     decimal CreditCardFinancingVatRate = 21m,
-    decimal CreditCardStampTaxRate = 1.20m
+    decimal CreditCardStampTaxRate = 1.20m,
+    decimal? BalanceWarningThreshold = -1980000m,
+    SistemaGastos.Domain.Models.CreditCardConfiguration? CreditCardConfiguration = null
 );
 
 public record UpdateAccountDto(
@@ -67,8 +73,13 @@ public record UpdateAccountDto(
     TcDistributionStrategy TcDistributionStrategy = TcDistributionStrategy.Weekdays,
     decimal CreditCardFinancingAnnualRate = 77.90m,
     decimal CreditCardFinancingVatRate = 21m,
-    decimal CreditCardStampTaxRate = 1.20m
-);
+    decimal CreditCardStampTaxRate = 1.20m,
+    decimal? BalanceWarningThreshold = -1980000m,
+    SistemaGastos.Domain.Models.CreditCardConfiguration? CreditCardConfiguration = null
+)
+{
+    public bool ConfirmStatementMinimum { get; init; }
+}
 
 public record AccountTotalDto(string Currency, decimal Total);
 

@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using SistemaGastos.Application.Features.TmpTransactions.Commands;
 using SistemaGastos.Application.Interfaces;
 using TmpTransactionEntity = SistemaGastos.Domain.Models.TmpTransaction;
@@ -10,6 +10,22 @@ public class CreateTmpTransactionHandler(IApplicationDbContext context)
 {
     public async Task<int> Handle(CreateTmpTransactionCommand request, CancellationToken cancellationToken)
     {
+        await SistemaGastos.Application.Helpers.OwnershipGuard.LinksAsync(context, request.UserID, request.AccountID, request.CategoryID, null, cancellationToken);
+        if (request.Loan != null)
+        {
+            if (request.EsRecurrente || request.DistributionEndDay.HasValue)
+                throw new FluentValidation.ValidationException("El préstamo genera sus propias cuotas mensuales; no puede repartirse por días ni repetirse manualmente.");
+            await SistemaGastos.Application.Helpers.LoanProjectionHelper.ValidateAsync(context, request.UserID, request.AccountID,
+                request.CategoryID, request.Loan, request.Amount, request.DateTransaction, request.Currency, cancellationToken);
+            var loan = new SistemaGastos.Domain.Models.Loan { UserID = request.UserID };
+            SistemaGastos.Application.Helpers.LoanProjectionHelper.Apply(loan, request.Loan, request.Amount, request.Description,
+                request.Currency, request.AccountID!.Value, request.CategoryID);
+            context.Loan.Add(loan);
+            var schedule = SistemaGastos.Application.Helpers.LoanProjectionHelper.Schedule(loan, request.DateTransaction!.Value).ToList();
+            context.TmpTransaction.AddRange(schedule);
+            await context.SaveChangesAsync(cancellationToken);
+            return schedule.Count;
+        }
         var toInsert = new List<TmpTransactionEntity>();
 
         if (request.EsRecurrente)

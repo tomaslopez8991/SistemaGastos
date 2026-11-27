@@ -28,8 +28,8 @@ public class PerformanceBehavior<TRequest, TResponse>(
         if (elapsed >= SlowRequestThresholdMs)
         {
             logger.LogWarning(
-                "[SLOW HANDLER] {RequestName} tardó {ElapsedMs}ms (umbral: {ThresholdMs}ms). Request: {@Request}",
-                requestName, elapsed, SlowRequestThresholdMs, request);
+                "[SLOW HANDLER] {RequestName} tardó {ElapsedMs}ms (umbral: {ThresholdMs}ms). ",
+                requestName, elapsed, SlowRequestThresholdMs);
 
             try
             {
@@ -37,7 +37,7 @@ public class PerformanceBehavior<TRequest, TResponse>(
                 {
                     HandlerName = requestName,
                     ElapsedMs = elapsed,
-                    RequestData = JsonSerializer.Serialize(request, JsonOptions),
+                    RequestData = JsonSerializer.Serialize(new { Handler = requestName, ElapsedMs = elapsed }, JsonOptions),
                     CreatedAt = DateTime.UtcNow
                 };
                 context.PerformanceLog.Add(log);

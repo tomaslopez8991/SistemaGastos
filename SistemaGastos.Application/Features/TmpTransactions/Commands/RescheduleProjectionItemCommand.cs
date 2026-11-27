@@ -1,4 +1,4 @@
-using MediatR;
+﻿using MediatR;
 
 namespace SistemaGastos.Application.Features.TmpTransactions.Commands;
 
@@ -10,4 +10,5 @@ public record RescheduleProjectionItemCommand(
     int Month,
     int OriginalDay,
     int TargetDay,
-    bool IsDistributed) : IRequest<bool>;
+    bool IsDistributed,
+    bool ApplyToGroup = false) : IRequest<bool>;

@@ -1,0 +1,39 @@
+@model List<SistemaGastos.Application.ViewModels.BudgetStatusViewModel>
+@using System.Globalization
+@{ var culture = CultureInfo.GetCultureInfo("es-AR"); }
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <strong>Presupuestos de @ViewBag.CurrentMonth/@ViewBag.CurrentYear</strong>
+    <button type="button" class="btn btn-sm btn-primary" style="min-height:44px" onclick="abrirModalPresupuesto()">Crear presupuesto para este mes</button>
+</div>
+@if (Model.Count == 0)
+{
+    <p class="small text-body-secondary mb-0">No hay presupuestos para el mes seleccionado.</p>
+}
+else
+{
+    <p class="small text-body-secondary">Gastos reales por categoría, en ARS. El presupuesto distribuido restante se descuenta del saldo proyectado, sin duplicar consumos ni planes existentes.</p>
+    <div class="row g-3">
+    @foreach (var budget in Model)
+    {
+        <div class="col-12 col-md-6 col-xl-4">
+            <div class="border rounded p-3 h-100">
+                <div class="d-flex justify-content-between gap-2 flex-wrap">
+                    <strong>@budget.CategoryName</strong>
+                    <span class="small @(budget.Remaining < 0 ? "text-danger" : "text-body-secondary")">@(budget.Remaining < 0 ? "Excedido" : "Restante"): @Math.Abs(budget.Remaining).ToString("C", culture)</span>
+                </div>
+                <div class="small text-body-secondary mt-1">Consumido @budget.Spent.ToString("C", culture) de @budget.Limit.ToString("C", culture)</div>
+                <div class="progress mt-2" style="height:8px" role="progressbar" aria-label="Consumo del presupuesto @budget.CategoryName" aria-valuenow="@budget.PercentageVisual" aria-valuemin="0" aria-valuemax="100">
+                    <div class="progress-bar bg-danger" style="width:@(budget.PercentageVisual)%"></div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" style="min-height:44px" onclick="verDetallePresupuesto(@budget.ID)">Ver movimientos</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" style="min-height:44px" onclick="abrirModalPresupuesto(@budget.ID)">Distribuir por días</button>
+                <button type="button" class="btn btn-sm btn-outline-danger mt-2" style="min-height:44px" onclick="eliminarPresupuesto(@budget.ID)">Eliminar de este mes</button>
+                @if (budget.DistributionMode != "None" && budget.DailyAvailable.Count == 0 && budget.Remaining > 0)
+                {
+                    <p class="small text-warning mt-2 mb-0">No quedan fechas disponibles para distribuir. Editá los días elegidos.</p>
+                }
+            </div>
+        </div>
+    }
+    </div>
+}

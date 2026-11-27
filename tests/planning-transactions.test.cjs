@@ -1,0 +1,30 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('SistemaGastos.WebApp/wwwroot/js/PlanningTransactions.js','utf8');
+function fixture(href='https://example.test/TmpTransaction'){
+ const events=new Map(),tabs=new Map(),calls=[];
+ const elements=new Map();let active=true;
+ for(const id of ['planning-container','planning-calendar-view','planning-registered-view','planning-view-calendar','planning-view-list','planning-new-registered','planificados-tab','planificados'])elements.set(id,{hidden:false,setAttribute(){},classList:{contains:()=>active,toggle(){}},addEventListener:(event,fn)=>events.set(id+':'+event,fn)});
+ const doc={getElementById:id=>elements.get(id),addEventListener:(event,fn)=>events.set(event,fn)};
+ const win={location:{href},history:{state:null,replaceState(_state,_title,url){win.location.href=String(url)}},initializeRegisteredTransactions:(...x)=>calls.push(['init',...x]),refreshRegisteredTransactions:(...x)=>calls.push(['refresh',...x]),cashflowCalendarResize:()=>calls.push(['resize']),reloadCashflowCalendar:()=>calls.push(['calendar']),reloadCashflowBalances:()=>calls.push(['balances']),planningLoads:{schedule:(_key,task)=>task()},openRegisteredTransactionForm:()=>calls.push(['create'])};
+ const $=()=>({off(){return this},on(event,selector,fn){tabs.set(selector,fn);return this}});
+ vm.runInNewContext(source,{window:win,document:doc,URL,Date,$,bootstrap:{Tab:{getOrCreateInstance:()=>({show(){active=true}})}}});
+ return {calls,elements,click:id=>events.get(id+':click')(),month:(year,month)=>events.get('planning:month-changed')({detail:{year,month}}),setActive:x=>active=x,tab:()=>tabs.get('#planificados-tab')(),win};
+}
+const f=fixture();assert.equal(f.calls.length,0);f.month(2027,2);assert.equal(f.calls.length,0);
+f.click('planning-view-list');assert.deepEqual(f.calls[0],['init',2027,2]);assert.equal(f.elements.get('planning-calendar-view').hidden,true);
+f.click('planning-view-calendar');f.month(2027,3);const before=f.calls.length;f.click('planning-view-list');assert.deepEqual(f.calls.at(-1),['refresh',2027,3,true]);
+f.click('planning-view-list');assert.deepEqual(f.calls.at(-1),['refresh',2027,3,false]);assert.equal(f.calls.filter(c=>c[0]==='init').length,1);
+f.setActive(false);const count=f.calls.length;f.month(2027,4);assert.equal(f.calls.length,count);f.setActive(true);f.tab();assert.deepEqual(f.calls.at(-1),['refresh',2027,4,true]);
+f.win.registeredTransactionsChanged();assert.equal(f.calls.filter(c=>c[0]==='calendar').length,1);assert.equal(f.calls.filter(c=>c[0]==='balances').length,1);
+f.click('planning-new-registered');assert.equal(f.calls.at(-1)[0],'create');
+const deep=fixture('https://example.test/TmpTransaction?view=list');assert.equal(deep.calls[0][0],'init');
+console.log('PASS Unified views load records lazily, share month, reuse one grid, defer hidden refreshes, sync mutations and open legacy list deep links');
+const transactionSource=fs.readFileSync('SistemaGastos.WebApp/wwwroot/js/Transactions.js','utf8');
+const start=transactionSource.indexOf('    function buildServerConfig()'),end=transactionSource.indexOf('    const wrapper =',start);
+let mapped=0;
+const versions=vm.createContext({dataVersion:0,latestRows:[],buildListUrl:()=>'/list',mapTransactions:rows=>{mapped++;return rows},updateStats(){},console});
+vm.runInContext(transactionSource.slice(start,end),versions);
+const oldConfig=vm.runInContext('buildServerConfig()',versions),newConfig=vm.runInContext('buildServerConfig()',versions);
+newConfig.then({success:true,data:{transactions:['mes nuevo']}});
+assert.deepEqual(Array.from(oldConfig.then({success:true,data:{transactions:['mes viejo']}})),['mes nuevo']);assert.equal(mapped,1);
+console.log('PASS A late response for an older list/month cannot overwrite the current rows or totals');

@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SistemaGastos.Application.DTOs;
@@ -34,15 +34,16 @@ public class FixedExpenseController(IMediator mediator, ICurrentUserService curr
         var now = DateTime.Now;
         var resolvedYear = year ?? now.Year;
         var resolvedMonth = month ?? now.Month;
+        await mediator.Send(new SyncCreditCardFixedExpensesCommand(userID, now.Year, now.Month));
         var expenses = await mediator.Send(new GetAllFixedExpensesQuery(userID, resolvedYear, resolvedMonth));
         return Ok(Response<List<FixedExpenseDto>>.Ok(expenses));
     }
 
     [HttpGet("GetForm/{id?}")]
-    public async Task<IActionResult> GetForm(int? id)
+    public async Task<IActionResult> GetForm(int? id, int? year, int? month)
     {
         int userID = currentUser.UserId ?? 0;
-        var formData = await mediator.Send(new GetFixedExpenseFormQuery(userID, id));
+        var formData = await mediator.Send(new GetFixedExpenseFormQuery(userID, id, year, month));
         return PartialView("_FixedExpenseForm", formData);
     }
 
@@ -61,6 +62,21 @@ public class FixedExpenseController(IMediator mediator, ICurrentUserService curr
         }
 
         return Ok(Response<int>.Fail("No se pudo guardar el gasto"));
+    }
+
+    [HttpPost("PayLoanInstallment")]
+    [ValidateAntiForgeryToken]
+    public async Task<ActionResult<Response<PaymentResultDto>>> PayLoanInstallment([FromBody] LoanInstallmentPaymentRequest request)
+    {
+        var result = await mediator.Send(new ProcessFixedExpensePaymentCommand(request.FixedExpenseID, currentUser.UserId ?? 0, request.InstallmentNumber));
+        return Ok(Response<PaymentResultDto>.Ok(result, result.Message));
+    }
+
+    [HttpPost("PayCalendarPending"), ValidateAntiForgeryToken]
+    public async Task<ActionResult<Response<PaymentResultDto>>> PayCalendarPending([FromBody] CalendarExpensePaymentRequest request)
+    {
+        var result=await mediator.Send(new ProcessFixedExpensePaymentCommand(request.ID,currentUser.UserId??0,OccurrenceDate:request.OccurrenceDate));
+        return Ok(Response<PaymentResultDto>.Ok(result,result.Message));
     }
 
     [HttpPost("PayNow")]
@@ -138,3 +154,7 @@ public class TogglePauseRequest
     public int Year { get; set; }
     public int Month { get; set; }
 }
+
+public record LoanInstallmentPaymentRequest(int FixedExpenseID, int InstallmentNumber);
+
+public record CalendarExpensePaymentRequest(int ID, DateTime OccurrenceDate);

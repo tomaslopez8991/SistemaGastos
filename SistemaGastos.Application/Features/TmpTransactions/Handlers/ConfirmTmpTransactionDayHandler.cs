@@ -15,6 +15,7 @@ public class ConfirmTmpTransactionDayHandler(IApplicationDbContext context)
     {
         // 1. Buscar la transacción temporal
         var tmp = await context.TmpTransaction
+            .Include(t => t.Loan)
             .Include(t => t.Account)
             .Include(t => t.Category)
             .FirstOrDefaultAsync(t => t.ID == request.ID
@@ -38,6 +39,13 @@ public class ConfirmTmpTransactionDayHandler(IApplicationDbContext context)
         if (category == null)
             throw new Exception("Categoría no encontrada");
 
+        if (tmp.Loan != null)
+        {
+            if (tmp.Loan.SettledAt.HasValue || tmp.LoanInstallmentNumber != tmp.Loan.PaidInstallments + 1)
+                throw new FluentValidation.ValidationException("Pagá primero la cuota pendiente más antigua.");
+            if (tmp.Loan.RemainingInstallments <= 0)
+                throw new FluentValidation.ValidationException("El préstamo no tiene cuotas pendientes.");
+        }
         // 4. Calcular el monto correspondiente al día solicitado
         var dateTransaction = tmp.DateTransaction!.Value;
         var daysInMonth = DateTime.DaysInMonth(dateTransaction.Year, dateTransaction.Month);
@@ -55,12 +63,19 @@ public class ConfirmTmpTransactionDayHandler(IApplicationDbContext context)
         if (overrides.TryGetValue(request.Day.ToString(), out var overriddenAmount))
             portionAmount = overriddenAmount;
 
+        if (tmp.Loan != null)
+        {
+            tmp.Loan.PaidInstallments++;
+            tmp.Loan.PayoffAmount = null; tmp.Loan.PayoffQuoteDate = null;
+            if (tmp.Loan.RemainingInstallments == 0) tmp.Loan.SettledAt = DateTime.Today;
+        }
         // 5. Registrar la transacción real para ese día
         var transaction = new Transaction
         {
-            Date = new DateTime(dateTransaction.Year, dateTransaction.Month, request.Day),
+            LoanID = tmp.LoanID, LoanInstallmentNumber = tmp.LoanInstallmentNumber,
+            Date = tmp.LoanID.HasValue ? DateTime.Today : new DateTime(dateTransaction.Year, dateTransaction.Month, request.Day),
             Amount = portionAmount,
-            Description = tmp.Description,
+            Description = tmp.LoanID.HasValue ? $"{tmp.Description} · cuota {tmp.LoanInstallmentNumber}/{tmp.Loan!.TotalInstallments}" : tmp.Description,
             AccountID = tmp.AccountID,
             CategoryID = tmp.CategoryID
         };

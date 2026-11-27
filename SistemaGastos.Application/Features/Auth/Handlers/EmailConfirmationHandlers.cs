@@ -11,21 +11,28 @@ public class ConfirmEmailHandler(IApplicationDbContext context)
 {
     public async Task<bool> Handle(ConfirmEmailCommand request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Token)) return false;
+        if (string.IsNullOrWhiteSpace(request.Token) || request.Token.Length > 128) return false;
 
+        await using var transaction = await context.BeginSerializableTransactionAsync(cancellationToken);
         var tokenHash = EmailConfirmationTokenHelper.Hash(request.Token);
         var user = await context.Login.FirstOrDefaultAsync(
             x => x.EmailConfirmationTokenHash == tokenHash,
             cancellationToken);
 
-        if (user == null || user.IsDeleted || user.EmailConfirmed || user.EmailConfirmationTokenExpiry < DateTime.UtcNow)
+        if (user == null || user.IsDeleted || (user.EmailConfirmed && user.PendingEmail == null) || !user.EmailConfirmationTokenExpiry.HasValue || user.EmailConfirmationTokenExpiry <= DateTime.UtcNow)
             return false;
 
-        user.EmailConfirmed = true;
-        user.Active = true;
+        if (user.PendingEmail != null)
+        {
+            if (!user.Active || await context.Login.AnyAsync(u => u.ID != user.ID && !u.IsDeleted && u.Email.ToLower() == user.PendingEmail, cancellationToken)) return false;
+            user.Email = user.PendingEmail; user.PendingEmail = null;
+            user.SessionVersion = Guid.NewGuid().ToString("N"); user.ResetToken = null; user.ResetTokenExpiry = null;
+        }
+        else { user.EmailConfirmed = true; user.Active = true; }
         user.EmailConfirmationTokenHash = null;
         user.EmailConfirmationTokenExpiry = null;
         await context.SaveChangesAsync(cancellationToken);
+        if (transaction != null) await transaction.CommitAsync(cancellationToken);
         return true;
     }
 }

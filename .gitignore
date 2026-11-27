@@ -488,3 +488,30 @@ appsettings.*.json
 
 # ASP.NET Core Data Protection keys
 **/keys/*.xml
+
+# Per-machine secrets and Data Protection keys
+**/appsettings.Local.json
+**/keys/
+
+# Local development tools, agent state and generated financial evidence
+/.dotnet-codex/
+/.codex/
+/.agents/
+/.claude/worktrees/
+/.claude/skills/
+/.claude/settings.local.json
+/AGENTS.md
+/activation-instance.json
+/financial-analysis-data.json
+/FINANCIAL_FORENSIC_ANALYSIS.md
+/docs/*.png
+/docs/*.diff
+/docs/*.sql
+/docs/*.json
+/docs/qa-*.md
+!/docs/qa-security-hardening-2026-11-26.md
+!/docs/security-hardening-verification.json
+!/docs/security-audit-offline-results.json
+/docs/architecture.md
+/docs/database.md
+/docs/project-status.md

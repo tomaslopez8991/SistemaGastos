@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using SistemaGastos.Domain.Enums;
 
@@ -15,6 +15,9 @@ namespace SistemaGastos.Domain.Models
         [DisplayFormat(DataFormatString = "{0:C}")]
         public decimal Balance { get; set; }
 
+        /// <summary>Saldo mínimo de advertencia en moneda de la cuenta. Null desactiva la alerta.</summary>
+        public decimal? BalanceWarningThreshold { get; set; } = -1980000m;
+
         public string DisplayName => $"{Name} ({Currency})";
 
         //Foreign keys
@@ -25,6 +28,12 @@ namespace SistemaGastos.Domain.Models
         // ✅ CAMBIO: De string a Enum
         public AccountType Type { get; set; }
 
+        public string? CreditCardConfigurationJson { get; set; }
+        [NotMapped]
+        public CreditCardConfiguration CreditCardConfiguration {
+            get => SistemaGastos.Domain.Models.CreditCardConfiguration.Read(CreditCardConfigurationJson);
+            set => CreditCardConfigurationJson = System.Text.Json.JsonSerializer.Serialize(value);
+        }
         public int? ClosingDay { get; set; }
         public int? DueDay { get; set; }
 

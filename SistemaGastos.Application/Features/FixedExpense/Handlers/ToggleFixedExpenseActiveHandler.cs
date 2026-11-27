@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.Features.FixedExpense.Commands;
 using SistemaGastos.Application.Interfaces;
@@ -15,6 +15,8 @@ public class ToggleFixedExpenseActiveHandler(IApplicationDbContext context)
 
         if (expense == null)
             throw new Exception("Gasto fijo no encontrado");
+
+        if (expense.LoanID.HasValue) throw new FluentValidation.ValidationException("Gestioná las cuotas desde el préstamo: editar plan, pagar cuota o cancelar. No se pausa ni elimina como gasto indefinido.");
 
         if (expense.Active)
         {

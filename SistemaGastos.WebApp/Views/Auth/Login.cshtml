@@ -1,4 +1,4 @@
-﻿@model SistemaGastos.Domain.Models.Login
+@model SistemaGastos.Application.ViewModels.LoginVM
 
 @{
     ViewData["Title"] = "Iniciar Sesión";
@@ -84,7 +84,7 @@
                 </div>
 
                 <div class="mb-4 form-check">
-                    <input class="form-check-input" type="checkbox" id="rememberMe">
+                    <input class="form-check-input" type="checkbox" id="rememberMe" name="rememberMe" value="true">
                     <label class="form-check-label text-white-50 small" for="rememberMe">
                         Mantener sesión iniciada
                     </label>

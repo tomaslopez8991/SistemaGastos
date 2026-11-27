@@ -3,7 +3,7 @@ const USAGE_KEY = 'sg_module_usage';
 const MODULE_META = {
     'Proyección':     { icon: 'fa-calculator',         color: 'text-info',      href: '/TmpTransaction' },
     'Tarjetas':       { icon: 'fa-credit-card',         color: 'text-primary',   href: '/CreditCardTransaction' },
-    'Transacciones':  { icon: 'fa-money-bill-transfer', color: 'text-success',   href: '/Transaction' },
+    'Transacciones':  { icon: 'fa-money-bill-transfer', color: 'text-success',   href: '/TmpTransaction?view=list' },
     'Tareas':         { icon: 'fa-list-check',          color: 'text-warning',   href: '/Todo' },
     'Estadísticas':   { icon: 'fa-chart-line',          color: 'text-info',      href: '/Transaction/Statistics' },
     'Cuentas':        { icon: 'fa-people-group',        color: 'text-secondary', href: '/Person' },

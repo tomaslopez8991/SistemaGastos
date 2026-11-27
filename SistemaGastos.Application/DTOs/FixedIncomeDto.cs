@@ -2,6 +2,8 @@ namespace SistemaGastos.Application.DTOs;
 
 public class FixedIncomeDto
 {
+    public int? Year { get; set; }
+    public int? Month { get; set; }
     public int ID { get; set; }
     public string Name { get; set; } = string.Empty;
     public decimal Amount { get; set; }

@@ -25,6 +25,7 @@ public static class DistributionHelper
     /// </summary>
     public static Dictionary<int, decimal> Distribute(decimal totalAmount, int startDay, int? endDay, List<int> excludedDays, int daysInMonth)
     {
+        startDay = Math.Clamp(startDay, 1, daysInMonth);
         if (endDay is null || endDay <= startDay)
             return new Dictionary<int, decimal> { [startDay] = totalAmount };
 

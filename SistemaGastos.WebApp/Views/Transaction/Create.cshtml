@@ -1,4 +1,4 @@
-﻿@model SistemaGastos.Application.DTOs.TransactionFormDto
+@model SistemaGastos.Application.DTOs.TransactionFormDto
 @{
     ViewData["Title"] = "Nuevo Movimiento";
     Layout = "~/Views/Shared/_Layout.cshtml";
@@ -7,7 +7,7 @@
 <div class="bg-body-tertiary min-vh-100 pb-5" style="margin: -1rem -1rem 0 -1rem; padding: 2rem 1rem;">
     <div class="container-fluid max-w-1000 mx-auto" id="create-page-container"
          data-url-create="@Url.Action("CreateBulk", "Transaction")"
-         data-url-index="@Url.Action("Index", "Transaction")"
+         data-url-index="@Url.Action("Index", "TmpTransaction", new { view = "list" })"
          data-intro="Formulario de movimientos. Cada bloque tiene: <strong>Fecha</strong>, <strong>Categoría</strong>, <strong>Descripción</strong> y abajo la sección <strong>Cuentas</strong> con cuenta y monto."
          data-step="1">
 
@@ -16,7 +16,7 @@
                 <h3 class="fw-bolder mb-0 text-body-emphasis">Registrar Movimientos</h3>
                 <p class="text-body-secondary small mb-0">Carga simple o lotes multicuentas</p>
             </div>
-            <a href="@Url.Action("Index")" class="btn rounded-pill shadow-sm fw-bold px-4">
+            <a href="@Url.Action("Index", "TmpTransaction", new { view = "list" })" class="btn rounded-pill shadow-sm fw-bold px-4">
                 <i class="fa-solid fa-arrow-left me-2"></i>Volver
             </a>
         </div>

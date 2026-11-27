@@ -17,6 +17,7 @@
     let activeYear  = new Date().getFullYear();
     let activeMonth = new Date().getMonth() + 1;
 
+    let incomesRequestVersion = 0;
     init();
 
     function init() {
@@ -64,12 +65,14 @@
 
     // ── Cargar y renderizar ─────────────────────────────────────
     function loadIncomes(year, month) {
-        $.get(urls.list, { year, month }, function (response) {
+        const version = ++incomesRequestVersion;
+        window.planningLoads.schedule('incomes', () => $.get(urls.list, { year, month }, function (response) {
+            if (version !== incomesRequestVersion) return;
             if (!response.success || !response.data) { showError(); return; }
             incomesData = response.data;
             updateTabBadge();
             renderIncomes(incomesData);
-        }).fail(showError);
+        }).fail(() => { if (version === incomesRequestVersion) showError(); }));
     }
 
     function showError() {
@@ -263,11 +266,15 @@
 
     function notifyChanged() {
         loadIncomes(activeYear, activeMonth);
+        window.reloadCashflowCalendar?.();
         if (window.reloadCashflowBalances) window.reloadCashflowBalances();
     }
 
     // ── Funciones globales (onclick en HTML) ────────────────────
-    window.editIncome = id => openModal(id);
+    window.editIncome = function (id, year, month) {
+        if (year && month) { activeYear = Number(year); activeMonth = Number(month); }
+        openModal(id);
+    };
 
     window.receiveIncome = async function (id) {
         const income = incomesData.find(e => e.id === id);
@@ -413,10 +420,10 @@
         const url = id ? `${urls.form}/${id}` : `${urls.form}/`;
         let distributionPanel = null;
 
-        $.get(url, function (html) {
+        $.get(url, { year: activeYear, month: activeMonth }, function (html) {
             Swal.fire({
-                title: id ? 'Editar ingreso fijo' : 'Nuevo ingreso fijo',
-                html,
+                title: id ? `Editar ingreso · ${activeMonth}/${activeYear}` : 'Nuevo ingreso fijo',
+                html: (id ? `<p class="small text-body-secondary text-start">La fecha y el importe se aplican sólo a ${activeMonth}/${activeYear}.</p>` : '') + html,
                 width: '600px',
                 showCancelButton: true,
                 confirmButtonText: 'Guardar',
@@ -458,6 +465,7 @@
                     return {
                         ID:          parseInt(form.find('#FI_ID').val()) || 0,
                         Name:        form.find('#FI_Name').val()?.trim(),
+                        Year: activeYear, Month: activeMonth,
                         Amount:      parseFloat(form.find('#FI_Amount').val()) || 0,
                         Currency:    form.find('#FI_Currency').val() || 'ARS',
                         ReceiptDay:  parseInt(form.find('#FI_ReceiptDay').val()) || 1,

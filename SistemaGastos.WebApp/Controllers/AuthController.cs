@@ -1,4 +1,6 @@
-﻿using MediatR;
+using SistemaGastos.Application.ViewModels;
+using SistemaGastos.WebApp.Services;
+using MediatR;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -26,8 +28,9 @@ public class AuthController(
 
     [HttpPost]
     [AllowAnonymous]
-    [IgnoreAntiforgeryToken]
-    public async Task<IActionResult> Login(string username, string password)
+    [ValidateAntiForgeryToken]
+    [EnableRateLimiting("auth-login")]
+    public async Task<IActionResult> Login(string username, string password, bool rememberMe = false)
     {
         var usuario = await mediator.Send(new LoginUserQuery(username, password));
 
@@ -44,7 +47,9 @@ public class AuthController(
             var claims = new List<Claim>
             {
                 new(ClaimTypes.Name, usuario.Username),
-                new("Id", usuario.ID.ToString())
+                new("Id", usuario.ID.ToString()),
+                new("SessionVersion", usuario.SessionVersion),
+                new("SessionStartedUtc", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString())
             };
 
             if (!string.IsNullOrWhiteSpace(usuario.Email))
@@ -54,7 +59,7 @@ public class AuthController(
                 claims.Add(new Claim(ClaimTypes.Role, usuario.Role));
 
             var claimsIdentity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-            var authProperties = new AuthenticationProperties { IsPersistent = true };
+            var authProperties = new AuthenticationProperties { IsPersistent = rememberMe };
 
             await HttpContext.SignInAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme,
@@ -100,13 +105,13 @@ public class AuthController(
             if (!await turnstileService.ValidateAsync(turnstileToken, remoteIp, HttpContext.RequestAborted))
                 return Json(new { success = false, message = "No pudimos validar la solicitud. Intentá nuevamente." });
 
-            var originUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
+            var originUrl = PublicUrlHelper.GetBaseUrl(HttpContext, configuration);
             await mediator.Send(command with { OriginUrl = originUrl });
             return Json(new { success = true });
         }
         catch (InvalidOperationException ex)
         {
-            return Json(new { success = false, message = ex.Message });
+            return Json(new { success = false, message = SistemaGastos.Application.Helpers.SafeErrorHelper.Message(ex) });
         }
         catch
         {
@@ -141,7 +146,7 @@ public class AuthController(
     {
         if (!string.IsNullOrWhiteSpace(email))
         {
-            var originUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
+            var originUrl = PublicUrlHelper.GetBaseUrl(HttpContext, configuration);
             await mediator.Send(new ResendConfirmationEmailCommand(email, originUrl));
         }
 
@@ -161,21 +166,39 @@ public class AuthController(
     [HttpPost]
     [AllowAnonymous]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting("auth-recovery")]
     public async Task<IActionResult> ForgotPassword(string email)
     {
-        var originUrl = $"{Request.Scheme}://{Request.Host}";
-        await mediator.Send(new ForgotPasswordCommand(email, originUrl));
+        if (!string.IsNullOrWhiteSpace(email) && email.Length <= 100)
+            await mediator.Send(new ForgotPasswordCommand(email, PublicUrlHelper.GetBaseUrl(HttpContext, configuration)));
 
         ViewData["successLogin"] = "Si el correo existe, enviamos las instrucciones.";
         return View();
     }
 
+    [HttpGet, AllowAnonymous]
+    public IActionResult ResetPassword(string? token)
+        => View(new ResetPasswordVM { Token = token?.Length <= 128 ? token : "" });
+
+    [HttpPost, AllowAnonymous, ValidateAntiForgeryToken, EnableRateLimiting("auth-reset")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordVM model)
+    {
+        if (!ModelState.IsValid) return View(model);
+        var changed = await mediator.Send(new ResetPasswordCommand(model.Token, model.NewPassword));
+        if (!changed) { ModelState.AddModelError("", "El enlace no es válido o venció. Solicitá uno nuevo."); return View(model); }
+        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        TempData["ToastType"] = "success"; TempData["ToastMessage"] = "Contraseña actualizada. Iniciá sesión nuevamente.";
+        return RedirectToAction(nameof(Login));
+    }
+
     // --- LOGOUT ---
 
+    [HttpPost, Authorize, ValidateAntiForgeryToken]
     public async Task<IActionResult> Logout()
     {
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
 
+        HttpContext.Session.Clear();
         TempData.Clear();
 
         TempData["ToastType"] = "info";

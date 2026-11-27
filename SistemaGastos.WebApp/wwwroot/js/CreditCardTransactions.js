@@ -1,4 +1,5 @@
-﻿(function () {
+(function () {
+    const escapeText = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const $container = $('#credit-card-container');
     if ($container.length === 0) return;
 
@@ -40,7 +41,7 @@
         return currency === 'USD' ? fmtUSD.format(amount) : fmtARS.format(amount);
     }
 
-    const filterState = { categoryID: '', categoryName: '', personID: '', installments: '', fixedType: '', dateFrom: '', dateTo: '' };
+    const filterState = { accountID: '', categoryID: '', categoryName: '', personID: '', installments: '', fixedType: '', dateFrom: '', dateTo: '' };
 
     function appendActiveFilters(url) {
         const result = new URL(url, window.location.origin);
@@ -85,9 +86,9 @@
                     const accountName = row.cells[9]?.data || '';
                     return gridjs.html(`
                         <div style="line-height:1.3;">
-                            <div style="font-size:13px;">${cell}</div>
+                            <div style="font-size:13px;">${escapeText(cell)}</div>
                             ${accountName
-                            ? `<div class="cc-account-name"><i class="fa-regular fa-credit-card" style="font-size:10px;margin-right:3px;"></i>${accountName}</div>`
+                            ? `<div class="cc-account-name"><i class="fa-regular fa-credit-card" style="font-size:10px;margin-right:3px;"></i>${escapeText(accountName)}</div>`
                             : ''}
                         </div>
                     `);
@@ -98,7 +99,7 @@
                 name: 'Categoría',
                 width: '140px',
                 formatter: (cell) => gridjs.html(
-                    `<span class="tx-badge" style="background:var(--bs-secondary-bg);color:var(--bs-secondary-color);border:1px solid var(--bs-border-color);">${cell || '—'}</span>`
+                    `<span class="tx-badge" style="background:var(--bs-secondary-bg);color:var(--bs-secondary-color);border:1px solid var(--bs-border-color);">${escapeText(cell || '—')}</span>`
                 )
             },
             {
@@ -125,9 +126,9 @@
                     if (!shared) return gridjs.html(mainHtml);
 
                     const fullFormatted = formatAmount(shared.full, currency);
-                    const namesTitle = shared.persons.map(s => `${s.personName} (${s.percentage}%)`).join(', ');
+                    const namesTitle = shared.persons.map(s => `${escapeText(s.personName)} (${s.percentage}%)`).join(', ');
                     const badgeText = shared.persons.length === 1
-                        ? `${shared.persons[0].percentage}% · ${shared.persons[0].personName}`
+                        ? `${shared.persons[0].percentage}% · ${escapeText(shared.persons[0].personName)}`
                         : `${shared.persons.length} personas`;
                     return gridjs.html(`
                         <div>
@@ -257,17 +258,22 @@
     async function actualizarTotalesHeader(filteredTotals = null) {
         try {
             const [resBackend, dolarBolsa] = await Promise.all([
-                filteredTotals ? Promise.resolve(filteredTotals) : $.get(config.urls.totals),
+                $.get(config.urls.totals),
                 fetchDolarBolsa()
             ]);
 
-            const totalArs = resBackend.totalArs || 0;
-            const totalUsd = resBackend.totalUsd || 0;
+            const detailHtml = (resBackend.statementDetails || []).map(detail =>
+                window.renderCreditCardStatementDetail?.(detail) || '').join('');
+            $('#ccStatementDetails').html(detailHtml || '<p class="small text-body-secondary">Todavía no hay resúmenes guardados para detallar. Los saldos pueden incluir consumos de ciclos abiertos.</p>');
+            const totalArs = filteredTotals?.totalArs ?? ((resBackend.fixedArs ?? resBackend.fijoArs ?? 0) + (resBackend.variableArs ?? resBackend.varArs ?? 0));
+            const totalUsd = filteredTotals?.totalUsd ?? ((resBackend.fixedUsd ?? resBackend.fijoUsd ?? 0) + (resBackend.variableUsd ?? resBackend.varUsd ?? 0));
             const totalGlobal = totalArs + (totalUsd * dolarBolsa);
-            const fijoArs = resBackend.fixedArs ?? resBackend.fijoArs ?? 0;
-            const fijoUsd = resBackend.fixedUsd ?? resBackend.fijoUsd ?? 0;
-            const variableArs = resBackend.variableArs ?? resBackend.varArs ?? 0;
-            const variableUsd = resBackend.variableUsd ?? resBackend.varUsd ?? 0;
+            // Los filtros describen los consumos; el saldo pendiente incluye cierres y pagos.
+            const consumptionTotals = filteredTotals ?? resBackend;
+            const fijoArs = consumptionTotals.fixedArs ?? consumptionTotals.fijoArs ?? 0;
+            const fijoUsd = consumptionTotals.fixedUsd ?? consumptionTotals.fijoUsd ?? 0;
+            const variableArs = consumptionTotals.variableArs ?? consumptionTotals.varArs ?? 0;
+            const variableUsd = consumptionTotals.variableUsd ?? consumptionTotals.varUsd ?? 0;
             const totalFijo = fijoArs + (fijoUsd * dolarBolsa);
             const totalVar = variableArs + (variableUsd * dolarBolsa);
 
@@ -487,7 +493,7 @@
                 const calcular = () => {
                     const total = parseFloat($inputMonto.val()) || 0;
                     const cuotas = parseInt($inputCuotas.val()) || 1;
-                    if (cuotas > 1 && total > 0) {
+                    if ($('#cc-divide-installments').is(':checked') && cuotas > 1 && total > 0) {
                         $('#info-calculo').text(`Total: ${fmtARS.format(total)} ÷ ${cuotas} = ${fmtARS.format(total / cuotas)} / mes`);
                     } else {
                         $('#info-calculo').text('');
@@ -495,6 +501,7 @@
                 };
                 $inputMonto.off('input').on('input', calcular);
                 $inputCuotas.off('input').on('input', calcular);
+                $('#cc-divide-installments').on('change', calcular);
                 calcular();
             }
         }
@@ -605,7 +612,10 @@
             const data = Object.fromEntries(new FormData(form).entries());
 
             data.ID = parseInt(data.ID) || 0;
+            data.IsStatementCharge = $(form).find('input[name="IsStatementCharge"]').is(':checked');
+            data.IsCashAdvance = $(form).find('input[name="IsCashAdvance"]').is(':checked');
             data.Fixed = $(form).find('input[name="Fixed"]').is(':checked');
+            if(data.IsStatementCharge && data.IsCashAdvance){Swal.showValidationMessage('Elegí cargo del resumen o adelanto, no ambos.');return false;}
             data.CategoryID = parseInt(data.CategoryID) || 0;
             data.ActualInstallment = parseInt(data.ActualInstallment) || null;
             data.Installments = parseInt(data.Installments) || null;
@@ -625,9 +635,9 @@
                 Swal.showValidationMessage('El monto atribuido debe ser mayor a cero y no puede superar el total del gasto.');
                 return false;
             }
-            data.SharedWith = sharedWith.length > 0 ? sharedWith : null;
+            data.SharedWith = sharedWith;
 
-            if (!isEditMode && data.Installments > 1 && monto > 0) {
+            if ($('#cc-divide-installments').is(':checked') && data.Installments > 1 && monto > 0) {
                 data.Amount = monto / data.Installments;
             }
 
@@ -676,7 +686,7 @@
     // =========================================================
     // 4. EVENT LISTENERS
     // =========================================================
-    $(document).off('click', '#btnCrear').on('click', '#btnCrear', () => CreditCardManager.abrirModalMasivo());
+    $(document).off('click', '#btnCrear').on('click', '#btnCrear', () => CreditCardManager.abrirModalIndividual());
 
     $(document).off('click', '.btn-editar').on('click', '.btn-editar', function () {
         CreditCardManager.abrirModalIndividual($(this).data('id'));
@@ -685,6 +695,8 @@
     $(document).off('click', '.btn-eliminar-single').on('click', '.btn-eliminar-single', function () {
         CreditCardManager.eliminar([$(this).data('id')]);
     });
+
+    $(document).on('click', '#btnCrearMasivo', () => CreditCardManager.abrirModalMasivo());
 
     // Selección masiva
     $(document).on('change', '.check-all-cards', function () {
@@ -705,6 +717,7 @@
     });
 
     const filterBindings = {
+        '#ccFilterAccount': 'accountID',
         '#ccFilterCategory': 'categoryID',
         '#ccFilterPerson': 'personID',
         '#ccFilterInstallments': 'installments',

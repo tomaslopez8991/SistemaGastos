@@ -20,6 +20,14 @@
 
     // ── Estado ───────────────────────────────────────────────────
     let accountsLoaded = false;
+    let accountsRequestVersion = 0;
+    const finalInstallmentsCheckbox = document.getElementById('pa-include-final-installments');
+    finalInstallmentsCheckbox?.addEventListener('change', () => {
+        accountsLoaded = false;
+        loadAccounts();
+    });
+    const periodAxis = document.getElementById('pa-period-axis');
+    periodAxis?.addEventListener('change', () => { accountsLoaded = false; loadAccounts(); });
     let activeYear  = new Date().getFullYear();
     let activeMonth = new Date().getMonth() + 1;
 
@@ -48,17 +56,24 @@
     };
 
     // ── Cargar cuentas ───────────────────────────────────────────
-    async function loadAccounts() {
+    function loadAccounts() {
+        ++accountsRequestVersion;
+        window.planningLoads.schedule('persons', () => loadAccountsNow());
+    }
+    async function loadAccountsNow() {
         const grid = document.getElementById('person-accounts-grid');
         if (!grid) return;
 
+        const requestVersion = ++accountsRequestVersion;
+        const includeFinalInstallments = finalInstallmentsCheckbox?.checked ?? true;
         grid.innerHTML = `<div class="col-12 text-center py-4 text-muted">
             <div class="spinner-border spinner-border-sm text-success" role="status"></div>
             <span class="ms-2 small">Calculando cuentas...</span></div>`;
 
         try {
-            const res = await fetch(`${URL_ACCOUNTS}?year=${activeYear}&month=${activeMonth}`);
+            const res = await fetch(`${URL_ACCOUNTS}?year=${activeYear}&month=${activeMonth}&includeFinalInstallments=${includeFinalInstallments}&referenceIsCollectionMonth=${periodAxis?.value === 'collection'}`);
             const json = await res.json();
+            if (requestVersion !== accountsRequestVersion) return;
             const accounts = json.data || [];
 
             updateDashboardCard(accounts);
@@ -80,7 +95,7 @@
                 btn.addEventListener('click', () => collectFromPerson(
                     parseInt(btn.dataset.personId),
                     btn.dataset.personName,
-                    parseFloat(btn.dataset.netOwed)
+                    parseFloat(btn.dataset.netOwed), null, null, btn.dataset.collectionYearMonth
                 ));
             });
 
@@ -93,7 +108,7 @@
                         btn.parentNode.innerHTML =
                             `<i class="fas fa-check-circle text-success" style="font-size:14px;" title="Cobrado"></i>`;
                     },
-                    parseInt(btn.dataset.txId)
+                    parseInt(btn.dataset.txId), btn.dataset.collectionYearMonth
                 ));
             });
 
@@ -109,17 +124,15 @@
             });
 
             grid.querySelectorAll('.btn-settings-pa').forEach(btn => {
-                btn.addEventListener('click', () => openSettingsModal(
-                    parseInt(btn.dataset.personId),
-                    btn.dataset.personName,
-                    parseInt(btn.dataset.collectionDay) || null,
-                    parseFloat(btn.dataset.discountAmount) || null,
-                    btn.dataset.collectionFrom || null
-                ));
+                btn.addEventListener('click', () => {
+                    const account = accounts.find(a => a.personID === Number(btn.dataset.personId));
+                    if (account) openSettingsModal(account);
+                });
             });
 
             accountsLoaded = true;
         } catch (e) {
+            if (requestVersion !== accountsRequestVersion) return;
             console.error(e);
             grid.innerHTML = `<div class="col-12 text-danger small p-3">Error al cargar cuentas de personas.</div>`;
         }
@@ -148,14 +161,15 @@
         // Saldo bruto + descuento si aplica
         let balanceHtml = `
             <div>
-                <div class="small text-muted">Saldo adeudado</div>
+                <div class="small text-muted">${netOwed < 0 ? 'Saldo a favor de esta persona' : 'Saldo a cobrar'} · resumen ${escHtml(account.statementYearMonth)} · cobro ${escHtml(account.collectionYearMonth)}</div>
                 <span class="fw-bold fs-5 ${color}">
-                    <i class="fa-solid ${icon} me-1 small"></i>${account.netOwedFmt}
+                    <i class="fa-solid ${icon} me-1 small"></i>${netOwed < 0 ? fmt.format(-netOwed) : account.netOwedFmt}
                 </span>
                 ${account.discountAmount > 0 ? `
                 <div class="small text-muted mt-1">
                     <i class="fa-solid fa-tag me-1"></i>Bruto: ${account.totalOwedFmt}
-                    &nbsp;·&nbsp;Descuento: -${account.discountAmountFmt}
+                    &nbsp;·&nbsp;Descuento del resumen: -${account.discountAmountFmt}
+                    ${account.discountDetails ? `<div class="mt-1">${escHtml(account.discountDetails)}</div>` : ''}
                 </div>` : ''}
             </div>`;
 
@@ -164,12 +178,13 @@
         if (isPos) {
             if (account.isCollectedThisMonth) {
                 collectBtn = `<span class="badge bg-success-subtle text-success d-flex align-items-center gap-1 px-3 py-2">
-                    <i class="fas fa-check-circle"></i>Cobrado este mes
+                    <i class="fas fa-check-circle"></i>Resumen cobrado
                 </span>`;
             } else {
                 collectBtn = `<button class="btn btn-success btn-sm fw-bold btn-collect-pa"
                     data-person-id="${account.personID}"
                     data-person-name="${escHtml(account.personName)}"
+                    data-collection-year-month="${escHtml(account.collectionYearMonth)}"
                     data-net-owed="${account.netOwed}">
                     <i class="fas fa-hand-holding-dollar me-1"></i>Cobrar
                 </button>`;
@@ -213,7 +228,7 @@
                         </td>
                         <td class="small text-end text-muted text-nowrap">${i.percentage}%</td>
                         <td class="small text-end fw-semibold text-nowrap">${i.amountFmt}</td>
-                        <td class="text-center">${i.transactionID != null
+                        <td class="text-center">${i.transactionID != null && !(account.discountAmount > 0)
                             ? i.isCobrado
                                 ? `<i class="fas fa-check-circle text-success" style="font-size:14px;" title="Cobrado"></i>`
                                 : `<button class="btn btn-outline-success btn-collect-tx py-0 px-1"
@@ -221,6 +236,7 @@
                                     data-person-id="${account.personID}"
                                     data-person-name="${escHtml(account.personName)}"
                                     data-amount="${i.amount}"
+                                    data-collection-year-month="${escHtml(i.collectionYearMonth || account.collectionYearMonth)}"
                                     data-tx-id="${i.transactionID}"
                                     title="Cobrar ${escHtml(i.description)}">
                                     <i class="fas fa-hand-holding-dollar"></i>
@@ -244,7 +260,7 @@
                 <div class="flex-fill" style="min-width:0;">
                   <div class="fw-semibold text-truncate">${escHtml(account.personName)}</div>
                   <div class="d-flex align-items-center flex-wrap gap-1 mt-1">
-                    <span class="small text-muted">${account.items.length} movimiento(s)</span>
+                    <span class="small text-muted">${account.items.some(item => item.type === 'ClosedStatement') ? 'Cuenta consolidada del resumen' : account.items.length + ' movimiento(s)'}</span>
                     ${collectionBadge}
                   </div>
                 </div>
@@ -282,44 +298,90 @@
     }
 
     // ── Modal de configuración de cobro ──────────────────────────
-    async function openSettingsModal(personId, personName, collectionDay, discountAmount, collectionFrom) {
+    async function openSettingsModal(account) {
+        const { personID: personId, personName, collectionDay, collectionFrom } = account;
+        const discountAmount = account.discountTotalAmount;
+        const startMonth = account.discountStartYearMonth || `${activeYear}-${String(activeMonth).padStart(2, '0')}`;
+        let discountPlanChanged = false;
         const { isConfirmed, value } = await Swal.fire({
             title: `Configurar cobro — ${personName}`,
             html: `
                 <div class="text-start">
                     <div class="mb-3">
-                        <label class="form-label small fw-semibold">Día de cobro del mes</label>
+                        <label for="swal-collection-day" class="form-label small fw-semibold">Día de cobro del mes</label>
                         <input id="swal-collection-day" type="number" min="1" max="31"
                                class="form-control" placeholder="Ej: 15"
                                value="${collectionDay ?? ''}" />
                         <small class="text-muted">Dejá vacío para no mostrar en el calendario.</small>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label small fw-semibold">Cobrar desde (mes/año)</label>
+                        <label for="swal-collection-from" class="form-label small fw-semibold">Cobrar desde (mes/año)</label>
                         <input id="swal-collection-from" type="month"
                                class="form-control"
                                value="${collectionFrom ?? ''}" />
                         <small class="text-muted">El cobro aparece en el calendario a partir de este mes. Útil si ya cobraste meses anteriores.</small>
                     </div>
                     <div class="mb-2">
-                        <label class="form-label small fw-semibold">Descuento acordado</label>
+                        <label for="swal-discount-amount" class="form-label small fw-semibold">Importe total que le debés (ARS)</label>
                         <div class="input-group">
                             <span class="input-group-text">$</span>
                             <input id="swal-discount-amount" type="number" step="0.01" min="0"
                                    class="form-control text-end" placeholder="0.00"
                                    value="${discountAmount ?? ''}" />
                         </div>
-                        <small class="text-muted">Monto que vos le debés a esta persona (reduce el saldo a cobrar).</small>
+                        <small class="text-muted">Se descuenta una cuota por mes del total a cobrar. Vacío o cero quita el descuento pendiente desde el mes inicial indicado.</small>
                     </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-sm-5">
+                            <label for="swal-discount-installments" class="form-label small fw-semibold">Cantidad de cuotas</label>
+                            <input id="swal-discount-installments" type="number" min="1" max="360" step="1" class="form-control" value="${account.discountInstallments ?? 1}" />
+                        </div>
+                        <div class="col-sm-7">
+                            <label for="swal-discount-start" class="form-label small fw-semibold">Primer mes del resumen</label>
+                            <input id="swal-discount-start" type="month" class="form-control" value="${escHtml(startMonth)}" />
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label for="swal-discount-description" class="form-label small fw-semibold">Concepto del saldo a favor</label>
+                        <input id="swal-discount-description" class="form-control" maxlength="240" placeholder="Ej.: compra que me prestó" value="${escHtml(account.discountDescription)}" />
+                    </div>
+                    <div id="swal-discount-preview" class="small text-body-secondary mt-2" aria-live="polite"></div>
                 </div>`,
             showCancelButton: true,
             confirmButtonText: '<i class="fas fa-save me-1"></i>Guardar',
             cancelButtonText: 'Cancelar',
-            preConfirm: () => ({
-                collectionDay:   parseInt(document.getElementById('swal-collection-day').value) || null,
-                collectionFrom:  document.getElementById('swal-collection-from').value || null,
-                discountAmount:  parseFloat(document.getElementById('swal-discount-amount').value) || null
-            })
+            didOpen: () => {
+                const updatePreview = () => {
+                    const total = Number(document.getElementById('swal-discount-amount').value) || 0;
+                    const count = Number(document.getElementById('swal-discount-installments').value) || 1;
+                    const quota = Math.floor((total * 100 + 0.000001) / count) / 100;
+                    document.getElementById('swal-discount-preview').textContent = total > 0 && count > 0
+                        ? `${count} cuota${count === 1 ? '' : 's'}: ${fmt.format(quota)} por mes. Última cuota: ${fmt.format(total - quota * (count - 1))}. Los resúmenes ya cobrados conservan sus importes.` : '';
+                };
+                ['swal-discount-amount', 'swal-discount-installments', 'swal-discount-start', 'swal-discount-description'].forEach(id => {
+                    document.getElementById(id).addEventListener('input', () => { discountPlanChanged = true; updatePreview(); });
+                    document.getElementById(id).addEventListener('change', () => { discountPlanChanged = true; updatePreview(); });
+                });
+                updatePreview();
+            },
+            preConfirm: () => {
+                const amount = Number(document.getElementById('swal-discount-amount').value) || 0;
+                const installments = Number(document.getElementById('swal-discount-installments').value);
+                const start = document.getElementById('swal-discount-start').value;
+                if (amount < 0 || (amount > 0 && (!Number.isInteger(installments) || installments < 1 || installments > 360 || amount < installments / 100 || !start))) {
+                    Swal.showValidationMessage('Indicá el total, entre 1 y 360 cuotas de al menos un centavo, y el mes inicial.');
+                    return false;
+                }
+                return {
+                    collectionDay: parseInt(document.getElementById('swal-collection-day').value) || null,
+                    collectionFrom: document.getElementById('swal-collection-from').value || null,
+                    discountAmount: amount || null,
+                    discountInstallments: installments,
+                    discountStartYearMonth: start,
+                    discountDescription: document.getElementById('swal-discount-description').value.trim(),
+                    updateDiscountPlan: discountPlanChanged
+                };
+            }
         });
 
         if (!isConfirmed) return;
@@ -336,7 +398,12 @@
                     name:           personName,
                     collectionDay:  value.collectionDay,
                     collectionFrom: value.collectionFrom,
-                    discountAmount: value.discountAmount
+                    discountAmount: value.discountAmount,
+                    discountInstallments: value.discountInstallments,
+                    discountStartYearMonth: value.discountStartYearMonth,
+                    discountDescription: value.discountDescription,
+                    updateDiscountPlan: value.updateDiscountPlan,
+                    updateCollectionSettings: true
                 })
             });
             const json = await res.json();
@@ -344,6 +411,7 @@
                 accountsLoaded = false;
                 loadAccounts();
                 if (window.reloadCashflowCalendar) window.reloadCashflowCalendar();
+                window.reloadCashflowBalances?.();
             } else {
                 Swal.fire('Error', json.message || 'No se pudo guardar', 'error');
             }
@@ -353,7 +421,7 @@
     }
 
     // ── Cobrar a persona ─────────────────────────────────────────
-    async function collectFromPerson(personId, personName, netOwed, onSuccess = null, creditCardTransactionID = null) {
+    async function collectFromPerson(personId, personName, netOwed, onSuccess = null, creditCardTransactionID = null, collectionYearMonth = null) {
         let accounts = [];
         try {
             const res = await fetch(URL_PAYMENT_ACCOUNTS);
@@ -414,6 +482,7 @@
                     personID:               personId,
                     accountID:              formValues.accountId,
                     amount:                 formValues.amount,
+                    collectionYearMonth: collectionYearMonth,
                     creditCardTransactionID: creditCardTransactionID
                 })
             });

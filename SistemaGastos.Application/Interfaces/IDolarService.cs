@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -10,5 +10,7 @@ namespace SistemaGastos.Application.Interfaces
     {
         Task<decimal> GetDolarTarjetaAsync();
         Task<decimal> GetDolarBolsaAsync();
+        Task<decimal> GetDolarBolsaOnDateAsync(DateTime date) =>
+            throw new InvalidOperationException("No hay un proveedor de cotización histórica configurado.");
     }
 }

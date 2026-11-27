@@ -38,6 +38,16 @@ public class GetFixedIncomeFormHandler(IApplicationDbContext context, IDolarServ
 
             if (existing is not null)
             {
+                if (request.Year.HasValue && request.Month.HasValue)
+                {
+                    var rows = await context.ProjectionScheduleOverride.AsNoTracking()
+                        .Where(o => o.UserID == request.UserID && o.YearMonth == $"{request.Year:D4}-{request.Month:D2}")
+                        .ToListAsync(cancellationToken);
+                    existing.Amount = SistemaGastos.Application.Helpers.MonthlyProjectionHelper.Amount(rows, "IngresoFijo", existing.ID, existing.Amount);
+                    existing.ReceiptDay = SistemaGastos.Application.Helpers.MonthlyProjectionHelper.Day(rows,
+                        existing.PersonID.HasValue ? "Personas" : "IngresoFijo",
+                        existing.PersonID ?? existing.ID, existing.ReceiptDay, request.Year.Value, request.Month.Value);
+                }
                 formDto.Income = new FixedIncomeDto
                 {
                     ID = existing.ID,

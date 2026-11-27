@@ -5,11 +5,12 @@ using SistemaGastos.Application.Interfaces;
 
 namespace SistemaGastos.Application.Features.Categories.Handlers;
 
-public class DeleteCategoryHandler(IApplicationDbContext context)
+public class DeleteCategoryHandler(IApplicationDbContext context, ICurrentUserService currentUser)
     : IRequestHandler<DeleteCategoryCommand, bool>
 {
     public async Task<bool> Handle(DeleteCategoryCommand request, CancellationToken cancellationToken)
     {
+        if (!currentUser.IsAdmin) throw new UnauthorizedAccessException("Acceso denegado.");
         var category = await context.Category.FindAsync([request.Id], cancellationToken);
         if (category == null)
         {

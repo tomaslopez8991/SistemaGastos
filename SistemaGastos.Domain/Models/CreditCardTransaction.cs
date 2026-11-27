@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace SistemaGastos.Domain.Models
@@ -16,6 +16,8 @@ namespace SistemaGastos.Domain.Models
 
         public int? ActualInstallment { get; set; }
         public int? Installments { get; set; }
+        public bool IsStatementCharge { get; set; }
+        public bool IsCashAdvance { get; set; }
         public bool Fixed { get; set; }
 
         //Foreign keys

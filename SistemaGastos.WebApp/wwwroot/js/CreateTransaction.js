@@ -1,15 +1,17 @@
-﻿(function () {
+(function () {
     // 1. FUNCIÓN DE ARRANQUE (BOOTSTRAP)
     function initCreatePage() {
         const $container = $('#create-page-container');
         // Si no estamos en la página de crear, abortamos silenciosamente
-        if ($container.length === 0) return;
+        if ($container.length === 0 || !document.getElementById("tplTransactionBlock")) return;
 
         // Si el contenedor está vacío, inyectamos la primera tarjeta automáticamente
         if ($('#unifiedTransactionsContainer .tx-block').length === 0) {
             agregarBloqueTransaccion();
         }
     }
+
+    window.initializeTransactionForm = initCreatePage;
 
     // 2. DISPARADORES (Cubrimos todos los escenarios de carga)
     $(document).ready(initCreatePage); // Carga normal (F5)
@@ -170,6 +172,14 @@
             });
 
             if (response.success || response.succeeded) {
+                if ($container.data('embedded')) {
+                    await window.closeRegisteredTransactionForm?.();
+                    await Swal.fire({icon:'success',title:'Movimientos registrados',timer:1500,showConfirmButton:false});
+                    if (window.registeredTransactionsChanged) window.registeredTransactionsChanged();
+                    else window.gridInstance?.forceRender();
+                    return;
+                }
+
                 Swal.fire({ icon: 'success', title: '¡Guardado con éxito!', timer: 1500, showConfirmButton: false }).then(() => {
                     if (typeof Turbo !== 'undefined') {
                         Turbo.visit(urlIndex);

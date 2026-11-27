@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
     const $container = $('#planning-container');
     if ($container.length === 0) return;
 
@@ -18,8 +18,8 @@
     let expensesData = [];
     let activeYear = new Date().getFullYear();
     let activeMonth = new Date().getMonth() + 1;
-    const syncedMonths = new Set(); // Evita llamar al sync más de una vez por mes/carga
 
+    let expensesRequestVersion = 0;
     init();
 
     function init() {
@@ -55,8 +55,10 @@
     // BADGE de estado
     // =========================================================
     function getStatusBadge(expense) {
+        if (expense.loan?.remainingInstallments === 0) return '<span class="badge text-bg-secondary">Préstamo finalizado</span>';
         const selectedMonthStart = new Date(activeYear, activeMonth - 1, 1);
         const startDate = expense.startDate ? new Date(expense.startDate) : null;
+        if (startDate && expense.loan) startDate.setDate(1);
         const notStartedYet = startDate !== null && startDate > selectedMonthStart;
 
         if (!expense.active) {
@@ -86,32 +88,14 @@
     // RENDER DE CARDS
     // =========================================================
     function loadExpenses(year, month) {
-        const now = new Date();
-        const isCurrentMonth = (year === now.getFullYear() && month === now.getMonth() + 1);
-
-        const doLoad = () => {
-            $.get(urls.list, { year: year, month: month }, function (response) {
-                if (!response.success || !response.data) { showError(); return; }
-                expensesData = response.data;
-                updateTabBadge();
-                applyFilters();
-            }).fail(showError);
-        };
-
-        const monthKey = `${year}-${String(month).padStart(2, '0')}`;
-
-        // Para el mes actual, sincronizar TC una sola vez por carga de página
-        if (isCurrentMonth && urls.syncCc && !syncedMonths.has(monthKey)) {
-            syncedMonths.add(monthKey);
-            $.ajax({
-                url: urls.syncCc,
-                type: 'POST',
-                headers: { 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() },
-                complete: doLoad
-            });
-        } else {
-            doLoad();
-        }
+        const version = ++expensesRequestVersion;
+        window.planningLoads.schedule('expenses', () => $.get(urls.list, { year, month }, function (response) {
+            if (version !== expensesRequestVersion) return;
+            if (!response.success || !response.data) { showError(); return; }
+            expensesData = response.data;
+            updateTabBadge();
+            applyFilters();
+        }).fail(() => { if (version === expensesRequestVersion) showError(); }));
     }
 
     function showError() {
@@ -159,6 +143,7 @@
             // se trata como "aún no activo" para ese mes
             const selectedMonthStart = new Date(activeYear, activeMonth - 1, 1);
             const startDate = expense.startDate ? new Date(expense.startDate) : null;
+        if (startDate && expense.loan) startDate.setDate(1);
             const notStartedYet = startDate !== null && startDate > selectedMonthStart;
             const effectivelyActive = isActive && !notStartedYet && !isPausedThisMonth;
 
@@ -316,6 +301,17 @@
                 `;
             }
 
+            if (expense.loan) {
+                const loan = expense.loan;
+                const canPay = expense.active && expense.loanInstallmentNumber === loan.paidInstallments + 1 && loan.remainingInstallments > 0;
+                actionsHtml = `<button class="btn btn-success btn-sm" ${canPay ? '' : 'disabled'} onclick="payFixedLoanInstallment(${expense.id}, ${loan.paidInstallments + 1})">Pagar cuota</button>
+                    <button class="btn btn-outline-primary btn-sm" onclick="editExpense(${expense.id})">Editar préstamo</button>
+                    ${loan.remainingInstallments > 0 ? `<button class="btn btn-outline-danger btn-sm" onclick="settleFixedLoan(${loan.id}, ${loan.payoffAmount ?? 'null'})">Cancelar préstamo</button>` : ''}`;
+                if (loan.remainingInstallments === 0) {
+                    actionsHtml = '<span class="text-body-secondary">Préstamo finalizado</span>';
+                    daysHtml = '';
+                }
+            }
             // Monto a mostrar: si está pagado, usar el monto histórico de la Transaction
             const displayAmount = isPaid && expense.paidAmountFormatted
                 ? expense.paidAmountFormatted
@@ -351,6 +347,7 @@
                                 <div class="fw-bold fs-5 ${isPaid ? 'text-success' : !isActive ? 'text-secondary' : 'text-primary-emphasis'}">${displayAmount}</div>
                             </div>
 
+                            ${expense.loan ? `<div class="small border rounded p-2">Capital original: ${expense.loan.originalPrincipal.toLocaleString('es-AR')} ${expense.loan.currency}<br>Cuotas pagadas: ${expense.loan.paidInstallments} · pendientes: ${expense.loan.remainingInstallments} de ${expense.loan.totalInstallments}<br>Suma de cuotas pendientes: ${expense.loan.scheduledRemainingAmount.toLocaleString('es-AR')} ${expense.loan.currency}<br>Cancelación: ${expense.loan.payoffAmount != null ? expense.loan.payoffAmount.toLocaleString('es-AR') + ' ' + expense.loan.currency : 'solicitar cotización actualizada'}</div>` : ''}
                             <div class="small text-muted d-flex flex-column gap-1">
                                 <div class="d-flex align-items-center gap-2">
                                     <i class="fas fa-calendar-day" style="width:14px;flex-shrink:0;"></i>
@@ -365,7 +362,7 @@
                             <div class="small" style="min-height:1.4rem;">${daysHtml}</div>
 
                             <div class="mt-auto">
-                                ${isPaid
+                                ${isPaid && !expense.loan
                                     ? `<div class="fe-paid-footer"><i class="fas fa-circle-check"></i><span>Pagado en ${paidMonthName || 'este mes'}</span></div>`
                                     : `<div class="d-flex gap-2">${actionsHtml}</div>`
                                 }
@@ -391,13 +388,17 @@
 
     function notifyDashboardChanged() {
         loadExpenses(activeYear, activeMonth);
+        window.reloadCashflowCalendar?.();
         if (window.reloadCashflowBalances) window.reloadCashflowBalances();
     }
 
     // =========================================================
     // FUNCIONES GLOBALES (llamadas desde onclick en el HTML)
     // =========================================================
-    window.editExpense = function (id) { openModal(id); };
+    window.editExpense = function (id, year, month) {
+        if (year && month) { activeYear = Number(year); activeMonth = Number(month); }
+        openModal(id);
+    };
 
     window.payExpense = function (id) {
         const expense = expensesData.find(e => e.id === id);
@@ -522,20 +523,69 @@
         });
     };
 
+    window.payFixedLoanInstallment = async function (id, installmentNumber) {
+        const confirm = await Swal.fire({ title: '¿Registrar pago de cuota?', text: 'Se descontará el importe de la cuenta y se actualizarán las cuotas pendientes.',
+            showCancelButton: true, confirmButtonText: 'Registrar pago', cancelButtonText: 'Volver' });
+        if (!confirm.isConfirmed) return;
+        $.ajax({ url: '/FixedExpense/PayLoanInstallment', type: 'POST', contentType: 'application/json',
+            data: JSON.stringify({ FixedExpenseID: id, InstallmentNumber: installmentNumber }),
+            headers: { 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() },
+            success: response => { if (response.success) { notifyDashboardChanged(); }
+                else Swal.fire('Error', response.message, 'error'); },
+            error: xhr => Swal.fire('Error', xhr.responseJSON?.errors?.join(', ') || xhr.responseJSON?.message || 'No se pudo registrar la cuota.', 'error')
+        });
+    };
+    window.settleFixedLoan = async function (loanId, quotedAmount) {
+        const result = await Swal.fire({ title: 'Registrar cancelación anticipada', input: 'number', inputLabel: 'Importe actualizado informado por el banco (moneda del préstamo)',
+            inputValue: quotedAmount || '', inputAttributes: { min: '0.01', step: '0.01' },
+            text: 'Se descontará de la cuenta y se retirarán todas las cuotas pendientes. Fecha de pago: hoy.',
+            showCancelButton: true, confirmButtonText: 'Registrar cancelación', cancelButtonText: 'Volver',
+            inputValidator: value => Number(value) > 0 ? undefined : 'Ingresá un importe mayor a cero.' });
+        if (!result.isConfirmed) return;
+        const now = new Date(); const date = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        $.ajax({ url: '/TmpTransaction/SettleLoan', type: 'POST', contentType: 'application/json',
+            data: JSON.stringify({ LoanID: loanId, Amount: Number(result.value), PaymentDate: date }),
+            headers: { 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() },
+            success: response => { if (response.success) { notifyDashboardChanged(); }
+                else Swal.fire('Error', response.message, 'error'); },
+            error: xhr => Swal.fire('Error', xhr.responseJSON?.errors?.join(', ') || xhr.responseJSON?.message || 'No se pudo cancelar.', 'error')
+        });
+    };
+
     function openModal(id = null) {
         const url = id ? `${urls.form}?id=${id}` : urls.form;
         let distributionPanel = null;
 
-        $.get(url, function (html) {
+        $.get(url, { year: activeYear, month: activeMonth }, function (html) {
             Swal.fire({
-                title: id ? 'Editar suscripción' : 'Nueva suscripción',
-                html: html,
+                title: id ? `Editar gasto · ${activeMonth}/${activeYear}` : 'Nuevo gasto fijo',
+                html: (id ? `<p class="small text-body-secondary text-start">La fecha y el importe se aplican sólo a ${activeMonth}/${activeYear}.</p>` : '') + html,
                 width: '600px',
                 showCancelButton: true,
                 confirmButtonText: 'Guardar',
                 cancelButtonText: 'Cancelar',
+                showLoaderOnConfirm: true,
+                allowOutsideClick: () => !Swal.isLoading(),
                 didOpen: () => {
                     const popup = Swal.getPopup();
+                    const $loanMode = $(popup).find('#fe-loan-mode');
+                    const updateLoanMode = () => {
+                        const enabled = $loanMode.is(':checked');
+                        $(popup).find('#fe-loan-fields').prop('hidden', !enabled);
+                        $(popup).find('.tmp-distribution-box').toggle(!enabled);
+                        if (enabled) {
+                            $(popup).find('#checkDistribuirFE').prop('checked', false).trigger('change');
+                            $(popup).find('#PersonID').val('');
+                        }
+                        $(popup).find('#PersonID, #PersonPercentage').prop('disabled', enabled);
+                    };
+                    if ($loanMode.data('linked') === true) $loanMode.prop('disabled', true);
+                    $loanMode.on('change', updateLoanMode);
+                    $(popup).find('#CategoryID').on('change', function () {
+                        const name = $(this).find('option:selected').text().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                        if (name.includes('prestamo')) $loanMode.prop('checked', true);
+                        updateLoanMode();
+                    }).trigger('change');
                     const $checkDist = $(popup).find('#checkDistribuirFE');
                     const initialEndDay = parseInt($checkDist.data('initial-end-day')) || null;
                     const initialExcludedDays = ($checkDist.data('initial-excluded') ?? '')
@@ -560,20 +610,40 @@
                     });
 
                     $(popup).find('#PaymentDay').on('input', () => distributionPanel.refresh());
+                    updateLoanMode();
                 },
-                preConfirm: () => {
+                preConfirm: async () => {
                     const form = $('#expenseForm');
+                    const isLoan = form.find('#fe-loan-mode').is(':checked');
+                    let firstDue = form.find('#StartDate').val() || null;
+                    if (isLoan) {
+                        const total = Number(form.find('#fe-loan-total').val());
+                        const remaining = Number(form.find('#fe-loan-remaining').val());
+                        if (!firstDue || !(Number(form.find('#fe-loan-principal').val()) > 0) || !Number.isInteger(total) || total < 1 || total > 600 || !Number.isInteger(remaining) || remaining < 1 || remaining > total) {
+                            Swal.showValidationMessage('Completá capital, cuotas totales, pendientes y fecha de la primera cuota.'); return false;
+                        }
+                        if (Boolean(form.find('#fe-loan-payoff').val()) !== Boolean(form.find('#fe-loan-quote').val())) {
+                            Swal.showValidationMessage('Completá juntos el monto y la fecha de cotización, o dejá ambos vacíos.'); return false;
+                        }
+                        // Monthly rescheduling must not move the first unpaid installment of an existing loan.
+                        if (form.find('#fe-loan-mode').data('linked') !== true) {
+                            const parts = firstDue.split('-');
+                            const day = Math.min(Number(form.find('#PaymentDay').val()), new Date(Number(parts[0]), Number(parts[1]), 0).getDate());
+                            firstDue = parts[0] + '-' + parts[1] + '-' + String(day).padStart(2, '0');
+                        }
+                    }
                     const dist = distributionPanel
                         ? distributionPanel.getValues()
                         : { distributionEndDay: null, excludedDays: null };
 
-                    return {
+                    const payload = {
                         ID:        parseInt(form.find('#ID').val()) || 0,
                         Name:      form.find('#Name').val()?.trim(),
+                        Year: activeYear, Month: activeMonth,
                         Amount:    parseFloat(form.find('#Amount').val()) || 0,
                         Currency:  form.find('#Currency').val() || 'ARS',
                         PaymentDay:parseInt(form.find('#PaymentDay').val()) || 1,
-                        StartDate: form.find('#StartDate').val() || null,
+                        StartDate: firstDue,
                         CategoryID:parseInt(form.find('#CategoryID').val()) || 0,
                         AccountID: parseInt(form.find('#AccountID').val()) || 0,
                         LogoUrl: form.find('#LogoUrl').val()?.trim() || null,
@@ -582,12 +652,22 @@
                             ? (parseFloat(form.find('#PersonPercentage').val()) || 100)
                             : null,
                         Active: true,
-                        DistributionEndDay: dist.distributionEndDay,
-                        ExcludedDays: dist.excludedDays
+                        LoanTerms: isLoan ? {
+                            OriginalPrincipal: Number(form.find('#fe-loan-principal').val()),
+                            TotalInstallments: Number(form.find('#fe-loan-total').val()),
+                            RemainingInstallments: Number(form.find('#fe-loan-remaining').val()),
+                            PayoffAmount: form.find('#fe-loan-payoff').val() ? Number(form.find('#fe-loan-payoff').val()) : null,
+                            PayoffQuoteDate: form.find('#fe-loan-quote').val() || null
+                        } : null,
+                        DistributionEndDay: isLoan ? null : dist.distributionEndDay,
+                        ExcludedDays: isLoan ? null : dist.excludedDays
                     };
+                    return saveExpense(payload);
                 }
-            }).then((result) => {
-                if (result.isConfirmed) saveExpense(result.value);
+            }).then(async (result) => {
+                if (!result.isConfirmed) return;
+                await Swal.fire({title:'Guardado',icon:'success',timer:1500,showConfirmButton:false});
+                notifyDashboardChanged();
             });
         });
     }
@@ -680,26 +760,31 @@
         });
     };
 
-    function saveExpense(data) {
+    function expenseSaveError(xhr) {
+        const response=xhr.responseJSON || {};
+        const errors=response.errors;
+        const details=Array.isArray(errors) ? errors.map(e=>typeof e==='string'?e:e.error || e.errorMessage)
+            : errors && typeof errors==='object' ? Object.values(errors).flat() : [];
+        const messages=details.filter(Boolean);
+        if(messages.length)return [...new Set(messages)].join(' · ');
+        if(xhr.status===400 && response.message==='Errores de validación detectados.' && response.detail)
+            return response.detail.split(' | ')[0];
+        return response.message || response.title || 'No se pudo guardar. Revisá los datos e intentá nuevamente.';
+    }
+    async function saveExpense(data) {
         if (!data.Name || data.Amount <= 0) {
-            Swal.fire('Error', 'Datos incompletos', 'error');
-            return;
+            Swal.showValidationMessage('Completá el nombre y un monto mayor a cero.');
+            return false;
         }
-        $.ajax({
-            url: urls.save,
-            type: 'POST',
-            contentType: 'application/json',
-            data: JSON.stringify(data),
-            headers: { 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() },
-            success: (response) => {
-                if (response.success) {
-                    Swal.fire({ title: 'Guardado', icon: 'success', timer: 1500, showConfirmButton: false });
-                    notifyDashboardChanged();
-                } else {
-                    Swal.fire('Error', response.message, 'error');
-                }
-            }
-        });
+        try {
+            const response=await $.ajax({url:urls.save,type:'POST',contentType:'application/json',
+                data:JSON.stringify(data),headers:{'RequestVerificationToken':$('input[name="__RequestVerificationToken"]').val()}});
+            if(response.success)return response;
+            Swal.showValidationMessage(expenseSaveError({responseJSON:response,status:200}));
+        } catch(xhr) {
+            Swal.showValidationMessage(expenseSaveError(xhr));
+        }
+        return false;
     }
 
 })();

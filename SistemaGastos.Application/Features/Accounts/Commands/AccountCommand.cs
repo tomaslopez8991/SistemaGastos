@@ -15,6 +15,8 @@ public record PayCreditCardCommand(
     decimal Amount,
     DateTime PaymentDate,
     int UserId,
-    int? FixedExpenseId = null) : IRequest<PaymentResultDto>;
+    int? FixedExpenseId = null,
+    int[]? FixedExpenseIds = null,
+    decimal? MepRate = null) : IRequest<PaymentResultDto>;
 
 public record TransferMoneyCommand(TransferDto Dto) : IRequest<bool>;

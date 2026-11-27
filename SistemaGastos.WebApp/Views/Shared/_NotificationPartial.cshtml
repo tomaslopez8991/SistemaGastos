@@ -1,4 +1,4 @@
-﻿@if (TempData["ToastMessage"] != null || ViewBag.ToastMessage != null)
+@if (TempData["ToastMessage"] != null || ViewBag.ToastMessage != null)
 {
     var message = TempData["ToastMessage"] ?? ViewBag.ToastMessage;
     var type = TempData["ToastType"] ?? ViewBag.ToastType ?? "info";
@@ -14,8 +14,8 @@
             });
 
             Toast.fire({
-                icon: '@type',
-                title: '@message'
+                icon: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(type.ToString())),
+                titleText: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(message?.ToString()))
             });
         })();
     </script>

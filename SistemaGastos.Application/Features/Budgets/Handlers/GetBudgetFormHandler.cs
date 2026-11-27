@@ -6,7 +6,7 @@ using SistemaGastos.Application.Interfaces;
 
 namespace SistemaGastos.Application.Features.Budgets.Handlers;
 
-public class GetBudgetFormHandler(IApplicationDbContext context)
+public class GetBudgetFormHandler(IApplicationDbContext context, ICurrentUserService currentUser)
     : IRequestHandler<GetBudgetFormQuery, BudgetFormDto>
 {
     public async Task<BudgetFormDto> Handle(GetBudgetFormQuery request, CancellationToken cancellationToken)
@@ -20,7 +20,7 @@ public class GetBudgetFormHandler(IApplicationDbContext context)
 
         Domain.Models.Budget? budget = null;
         if (request.Id.HasValue)
-            budget = await context.Budget.FindAsync([request.Id.Value], cancellationToken);
+            budget = await context.Budget.FirstOrDefaultAsync(b => b.ID == request.Id.Value && b.UserID == currentUser.UserId, cancellationToken);
 
         int month = request.Month > 0 ? request.Month : DateTime.Now.Month;
         int year = request.Year > 0 ? request.Year : DateTime.Now.Year;

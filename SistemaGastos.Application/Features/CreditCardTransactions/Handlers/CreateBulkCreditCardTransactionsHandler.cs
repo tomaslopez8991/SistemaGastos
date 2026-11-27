@@ -1,4 +1,5 @@
-﻿using AutoMapper;
+using SistemaGastos.Application.Helpers;
+using AutoMapper;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.DTOs;
@@ -9,11 +10,20 @@ using SistemaGastos.Domain.Models;
 namespace SistemaGastos.Application.Features.Transactions.Handlers;
 
 // IRequestHandler<Comando, Respuesta>
-public class CreateBulkCreditCardTransactionsHandler(IApplicationDbContext context, IMapper mapper)
+public class CreateBulkCreditCardTransactionsHandler(IApplicationDbContext context, IMapper mapper, ICurrentUserService currentUser)
     : IRequestHandler<CreateBulkCreditCardTransactionsCommand, bool>
 {
     public async Task<bool> Handle(CreateBulkCreditCardTransactionsCommand request, CancellationToken cancellationToken)
     {
+        var userId = OwnershipGuard.RequireUser(currentUser);
+        if (request.Transactions.Any(dto => dto.IsCashAdvance && dto.IsStatementCharge))
+            throw new ArgumentException("Un consumo no puede ser adelanto y cargo a la vez.");
+
+        foreach (var dto in request.Transactions)
+        {
+            await OwnershipGuard.LinksAsync(context, userId, dto.AccountID, dto.CategoryID, null, cancellationToken, true);
+            await OwnershipGuard.PersonsAsync(context, userId, dto.SharedWith?.Select(p => p.PersonID) ?? [], cancellationToken);
+        }
         // 1. Iniciamos la transacción de BD AQUÍ (en la lógica de negocio)
         using var dbTransaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
@@ -26,7 +36,7 @@ public class CreateBulkCreditCardTransactionsHandler(IApplicationDbContext conte
             var categoryIds = dtos.Select(d => d.CategoryID).Distinct().ToList();
 
             var accounts = await context.Account
-                .Where(a => accountIds.Contains(a.ID))
+                .Where(a => accountIds.Contains(a.ID) && a.UserID == userId)
                 .ToListAsync(cancellationToken);
 
             var categories = await context.Category

@@ -1,4 +1,4 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -34,7 +34,14 @@ public class PersonController(IMediator mediator, ICurrentUserService currentUse
             return Ok(Response<int>.Fail("El nombre es requerido"));
 
         var userID = currentUser.UserId ?? 0;
-        var id = await mediator.Send(new SavePersonCommand(userID, dto.ID, dto.Name, dto.CollectionDay, dto.DiscountAmount, dto.CollectionFrom));
+        int id;
+        try
+        {
+            id = await mediator.Send(new SavePersonCommand(userID, dto.ID, dto.Name, dto.CollectionDay,
+                dto.DiscountAmount, dto.CollectionFrom, dto.DiscountInstallments, dto.DiscountStartYearMonth,
+                dto.DiscountDescription, dto.UpdateDiscountPlan, dto.UpdateCollectionSettings));
+        }
+        catch (ArgumentException error) { return Ok(Response<int>.Fail(error.Message)); }
 
         if (id > 0)
         {
@@ -59,14 +66,15 @@ public class PersonController(IMediator mediator, ICurrentUserService currentUse
     }
 
     [HttpGet("GetAccounts")]
-    public async Task<ActionResult<Response<List<PersonAccountDto>>>> GetAccounts(int? year, int? month)
+    public async Task<ActionResult<Response<List<PersonAccountDto>>>> GetAccounts(int? year, int? month, bool includeFinalInstallments = true, bool referenceIsCollectionMonth = false)
     {
         var userID = currentUser.UserId ?? 0;
         var now = DateTime.Now;
         var accounts = await mediator.Send(new GetPersonAccountsQuery(
             userID,
             year ?? now.Year,
-            month ?? now.Month));
+            month ?? now.Month,
+            includeFinalInstallments, referenceIsCollectionMonth));
         return Ok(Response<List<PersonAccountDto>>.Ok(accounts));
     }
 
@@ -95,7 +103,7 @@ public class PersonController(IMediator mediator, ICurrentUserService currentUse
     public async Task<ActionResult<Response<bool>>> RegisterPayment([FromBody] PersonPaymentRequest req)
     {
         var userID = currentUser.UserId ?? 0;
-        var ok = await mediator.Send(new RegisterPersonPaymentCommand(req.PersonID, userID, req.AccountID, req.Amount, req.CreditCardTransactionID));
+        var ok = await mediator.Send(new RegisterPersonPaymentCommand(req.PersonID, userID, req.AccountID, req.Amount, req.CreditCardTransactionID, req.CollectionYearMonth));
         return ok
             ? Ok(Response<bool>.Ok(true, "Cobro registrado correctamente"))
             : Ok(Response<bool>.Fail("No se pudo registrar el cobro"));
@@ -104,6 +112,7 @@ public class PersonController(IMediator mediator, ICurrentUserService currentUse
 
 public class PersonPaymentRequest
 {
+    public string? CollectionYearMonth { get; set; }
     public int PersonID { get; set; }
     public int AccountID { get; set; }
     public decimal Amount { get; set; }

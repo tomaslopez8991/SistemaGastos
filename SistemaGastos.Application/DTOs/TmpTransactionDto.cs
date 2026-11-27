@@ -1,7 +1,10 @@
-﻿namespace SistemaGastos.Application.DTOs;
+namespace SistemaGastos.Application.DTOs;
 
 public class TmpTransactionDto
 {
+    public LoanTermsDto? LoanTerms { get; set; }
+    public LoanSummaryDto? Loan { get; set; }
+    public int? LoanInstallmentNumber { get; set; }
     public long ID { get; set; }
     public string Description { get; set; }
     public decimal Amount { get; set; }

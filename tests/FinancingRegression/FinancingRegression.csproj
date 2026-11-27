@@ -6,5 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../SistemaGastos.Application/SistemaGastos.Application.csproj" />
+    <ProjectReference Include="../../SistemaGastos.Infraestructure/SistemaGastos.Infraestructure.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="8.0.0" />
   </ItemGroup>
 </Project>

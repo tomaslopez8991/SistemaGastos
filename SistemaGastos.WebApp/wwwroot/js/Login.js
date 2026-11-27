@@ -1,13 +1,16 @@
-$(document).on('turbo:load', function () {
+$(function () { initializeAuthControls(); });
+$(document).on('turbo:load', initializeAuthControls);
+function initializeAuthControls() {
 
-    // --- LÓGICA DE LOGIN ---
-    // Verificamos si estamos en la pantalla de login buscando un elemento único
+    // --- LÃ“GICA DE LOGIN ---
+    // Verificamos si estamos en la pantalla de login buscando un elemento Ãºnico
     var toggleBtn = document.getElementById('togglePassword');
 
-    if (toggleBtn) {
-        // Evento Ver Contraseña (Usamos .off().on() por seguridad si fuera jQuery, pero en vainilla basta con cuidar el scope)
+    if (toggleBtn && !toggleBtn.dataset.authBound) {
+        toggleBtn.dataset.authBound = "true";
+        // Evento Ver ContraseÃ±a (Usamos .off().on() por seguridad si fuera jQuery, pero en vainilla basta con cuidar el scope)
         toggleBtn.addEventListener('click', function () {
-            let password = document.getElementById('Password');
+            let password = document.getElementById('passwordInput');
             let type = password.getAttribute('type') === 'password' ? 'text' : 'password';
             password.setAttribute('type', type);
             this.innerHTML = type === 'password' ? '<i class="fa-solid fa-eye"></i>' : '<i class="fa-solid fa-eye-slash"></i>';
@@ -36,9 +39,10 @@ $(document).on('turbo:load', function () {
         }
     }
 
-    // --- LÓGICA DE REGISTRO (Confirmar Password) ---
+    // --- LÃ“GICA DE REGISTRO (Confirmar Password) ---
     var toggleConfirm = document.getElementById('toggleConfirmPassword');
-    if (toggleConfirm) {
+    if (toggleConfirm && !toggleConfirm.dataset.authBound) {
+        toggleConfirm.dataset.authBound = "true";
         toggleConfirm.addEventListener('click', function () {
             let confirmInput = document.getElementById('confirmPasswordInput');
             let type = confirmInput.getAttribute('type') === 'password' ? 'text' : 'password';
@@ -47,14 +51,14 @@ $(document).on('turbo:load', function () {
         });
     }
 
-    // --- LÓGICA UPDATE PASSWORD ---
+    // --- LÃ“GICA UPDATE PASSWORD ---
     // Si existe el formulario de update
     var updateForm = document.getElementById("updatePasswordForm");
     if (updateForm) {
-        // Asignar evento al botón de submit manual
-        // Nota: Asegúrate que tu botón llame a submitFormUpdatePass() o asigna el evento aquí
+        // Asignar evento al botÃ³n de submit manual
+        // Nota: AsegÃºrate que tu botÃ³n llame a submitFormUpdatePass() o asigna el evento aquÃ­
     }
-});
+}
 
 // --- FUNCIONES HELPER (Fuera del load) ---
 
@@ -84,8 +88,8 @@ window.submitFormUpdatePass = function () {
     let confirmPasswordError = document.getElementById("updatePassConfirmError");
 
     if (password !== confirmPassword) {
-        passwordError.textContent = "Las contraseñas no coinciden";
-        confirmPasswordError.textContent = "Las contraseñas no coinciden";
+        passwordError.textContent = "Las contraseÃ±as no coinciden";
+        confirmPasswordError.textContent = "Las contraseÃ±as no coinciden";
     } else {
         passwordError.textContent = "";
         confirmPasswordError.textContent = "";

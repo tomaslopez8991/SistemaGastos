@@ -28,6 +28,7 @@ public class GetAllFixedExpensesHandler(
 
         var fixedExpenses = await context.FixedExpense
             .AsNoTracking()
+            .Include(f => f.Loan)
             .Include(f => f.Category)
             .Include(f => f.Account)
             .Where(f => f.UserID == request.UserID
@@ -42,8 +43,11 @@ public class GetAllFixedExpensesHandler(
         var paidViaTransaction = await context.Transaction
             .AsNoTracking()
             .Where(t => t.FixedExpenseID != null
-                     && t.Date.Year == request.Year
-                     && t.Date.Month == request.Month)
+                     && ((t.Date.Year == request.Year && t.Date.Month == request.Month
+                         && !context.ProjectionScheduleOverride.Any(o => o.UserID == request.UserID && o.SourceType == "Gestionado:GastoFijo"
+                             && o.SourceID == t.FixedExpenseID && o.Amount == t.ID && o.YearMonth != currentMonthKey))
+                         || context.ProjectionScheduleOverride.Any(o => o.UserID == request.UserID && o.SourceType == "Gestionado:GastoFijo"
+                             && o.SourceID == t.FixedExpenseID && o.Amount == t.ID && o.YearMonth == currentMonthKey)))
             .Select(t => new { ExpenseID = t.FixedExpenseID!.Value, t.Amount, Currency = "ARS" })
             .ToListAsync(cancellationToken);
 
@@ -74,6 +78,12 @@ public class GetAllFixedExpensesHandler(
         foreach (var cc in paidViaCreditCard.Where(cc => !paidAmounts.ContainsKey(cc.ExpenseID)))
             paidAmounts[cc.ExpenseID] = (cc.Amount, cc.Currency);
 
+        var cardStatementIds=fixedExpenses.Where(f=>f.CreditCardAccountID.HasValue).Select(f=>f.ID).ToList();
+        var allStatementPayments=await context.Transaction.AsNoTracking()
+            .Where(t=>t.FixedExpenseID.HasValue && cardStatementIds.Contains(t.FixedExpenseID.Value))
+            .GroupBy(t=>t.FixedExpenseID!.Value).Select(g=>new{ID=g.Key,Amount=g.Sum(t=>t.Amount)}).ToListAsync(cancellationToken);
+        foreach(var paid in allStatementPayments)paidAmounts[paid.ID]=(paid.Amount,"ARS");
+
         var monthName = new DateTimeFormatInfo { MonthNames = CultureInfo.GetCultureInfo("es-AR").DateTimeFormat.MonthNames }
             .GetMonthName(request.Month);
 
@@ -81,8 +91,15 @@ public class GetAllFixedExpensesHandler(
         if (!string.IsNullOrEmpty(monthName))
             monthName = char.ToUpper(monthName[0]) + monthName[1..];
 
+        var monthlyOverrides = await context.ProjectionScheduleOverride.AsNoTracking()
+            .Where(o => o.UserID == request.UserID && o.YearMonth == currentMonthKey).ToListAsync(cancellationToken);
+        var settledInterestPeriods = await InterestExpenseHelper.SettledPeriodsAsync(context,request.UserID,cancellationToken);
         return fixedExpenses.Select(f =>
         {
+            f.Amount = SistemaGastos.Application.Helpers.MonthlyProjectionHelper.Amount(monthlyOverrides, "GastoFijo", f.ID, f.Amount);
+            f.PaymentDay = SistemaGastos.Application.Helpers.MonthlyProjectionHelper.Day(monthlyOverrides,
+                f.CreditCardAccountID.HasValue ? "TarjetaCredito" : "GastoFijo",
+                f.CreditCardAccountID ?? f.ID, f.PaymentDay, request.Year, request.Month);
             decimal amountArs = f.Currency == "USD" ? f.Amount * dolarRate : f.Amount;
             string amountFmt = f.Currency == "USD"
                 ? $"USD {f.Amount:N2} (≈ {amountArs.ToString("C", culture)})"
@@ -93,7 +110,7 @@ public class GetAllFixedExpensesHandler(
 
             bool isPaid = f.CreditCardAccountID.HasValue
                 ? f.Amount <= 0
-                : paidIds.Contains(f.ID);
+                : paidIds.Contains(f.ID) || InterestExpenseHelper.IsSettledPeriod(f,settledInterestPeriods);
             decimal? paidAmount = null;
             string? paidAmountFmt = null;
 
@@ -111,18 +128,16 @@ public class GetAllFixedExpensesHandler(
             if (f.CreditCardAccountID.HasValue && ccById.ContainsKey(f.CreditCardAccountID.Value))
             {
                 var ccAcc = ccById[f.CreditCardAccountID.Value];
-                tcTotalAmount = ccAcc.Currency == "USD"
-                    ? Math.Abs(ccAcc.Balance) * dolarRate
-                    : Math.Abs(ccAcc.Balance);
-                tcMinimumAmount = ccAcc.EffectiveMinimumPayment.HasValue
-                    ? (ccAcc.Currency == "USD"
-                        ? ccAcc.EffectiveMinimumPayment.Value * dolarRate
-                        : ccAcc.EffectiveMinimumPayment.Value)
-                    : null;
+                tcTotalAmount = amountArs;
+                tcMinimumAmount = f.StatementMinimumPayment.HasValue || ccAcc.EffectiveMinimumPayment.HasValue
+                    ? CreditCardProjectionHelper.GetPendingPaymentArs(ccAcc,f,TcProjectionMode.Minimo,null,dolarRate,
+                        paidAmounts.TryGetValue(f.ID,out var applied)?applied.Amount:0) : null;
             }
 
             return new FixedExpenseDto
             {
+                Loan = f.Loan == null ? null : LoanProjectionHelper.Summary(f.Loan),
+                LoanInstallmentNumber = LoanProjectionHelper.InstallmentForMonth(f, request.Year, request.Month),
                 ID = f.ID,
                 Name = f.Name ?? string.Empty,
                 Amount = f.Amount,
@@ -135,7 +150,7 @@ public class GetAllFixedExpensesHandler(
                 AccountName = f.Account?.Name ?? "Sin cuenta",
                 LogoUrl = f.LogoUrl,
                 Active = f.Active,
-                StartDate = f.StartDate,
+                StartDate = f.Loan == null ? f.StartDate : LoanProjectionHelper.FirstPendingDate(f),
                 LastGeneratedDate = f.LastGeneratedDate,
                 AlreadyPaidThisMonth = isPaid,
                 PaidMonthName = isPaid ? monthName : null,

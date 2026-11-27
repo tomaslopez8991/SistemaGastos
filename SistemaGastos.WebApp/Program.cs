@@ -25,6 +25,9 @@ using System.Net.Mail;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Environment.IsDevelopment())
+    builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false).AddEnvironmentVariables().AddCommandLine(args);
+builder.Services.AddAntiforgery(options => options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always);
 
 // Shared hosting accounts cannot write to the Windows Event Log.
 builder.Logging.ClearProviders();
@@ -51,6 +54,7 @@ try
     File.Delete(probePath);
 
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysFolder));
+    if (OperatingSystem.IsWindows()) dataProtection.ProtectKeysWithDpapi();
 }
 catch (Exception ex)
 {
@@ -72,8 +76,13 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.LoginPath = "/Auth/Login";
         options.LogoutPath = "/Auth/Logout";
         options.ExpireTimeSpan = TimeSpan.FromMinutes(60);
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+        options.Cookie.SameSite = SameSiteMode.Lax;
         options.Events.OnRedirectToLogin = context => {
-            context.Response.Redirect("/Auth/Login");
+            if (context.Request.Headers["X-Requested-With"] == "XMLHttpRequest" || context.Request.Headers.Accept.ToString().Contains("application/json"))
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            else context.Response.Redirect("/Auth/Login");
             return Task.CompletedTask;
         };
         options.Events.OnValidatePrincipal = async context =>
@@ -90,11 +99,9 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             var user = await db.Login
                 .AsNoTracking()
                 .Where(x => x.ID == userId)
-                .Select(x => new { x.Active, x.IsDeleted, x.Role })
+                .Select(x => new { x.Active, x.IsDeleted, x.Role, x.SessionVersion })
                 .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
-            var currentRole = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
-
-            if (user == null || !user.Active || user.IsDeleted || user.Role != currentRole)
+            if (user == null || !SessionSecurity.IsCurrent(context.Principal, user.Active, user.IsDeleted, user.Role, user.SessionVersion, DateTimeOffset.UtcNow))
             {
                 context.RejectPrincipal();
                 await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -103,16 +110,25 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     });
 
 // 5. CONFIGURACI�N DE SESI�N
+builder.Services.AddDistributedMemoryCache();
 builder.Services.AddSession(options =>
 {
     options.IdleTimeout = TimeSpan.FromMinutes(60);
     options.Cookie.HttpOnly = true;
     options.Cookie.IsEssential = true;
     // IMPORTANTE: 'None' es lo m�s compatible para evitar problemas con el Proxy de Somee
-    options.Cookie.SecurePolicy = CookieSecurePolicy.None;
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
     options.Cookie.SameSite = SameSiteMode.Lax;
 });
 
+builder.Services.AddAuthorization(options => options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+builder.Services.Configure<Microsoft.AspNetCore.HostFiltering.HostFilteringOptions>(options => {
+    var hosts = new List<string> { "localhost", "127.0.0.1", "[::1]" };
+    if (Uri.TryCreate(builder.Configuration["Security:PublicBaseUrl"], UriKind.Absolute, out var publicUrl)) hosts.Add(publicUrl.Host);
+    var configuredHosts = builder.Configuration["AllowedHosts"]?.Split(';', StringSplitOptions.RemoveEmptyEntries) ?? [];
+    hosts.AddRange(configuredHosts.Where(h => h != "*"));
+    options.AllowedHosts = hosts;
+});
 builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
 builder.Services.AddTransient<IEmailSender, EmailSender>();
 builder.Services.AddSignalR();
@@ -123,6 +139,9 @@ builder.Services.AddScoped<DolarService>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    foreach (var (name, limit, minutes) in new[] { ("auth-login", 10, 5), ("auth-recovery", 3, 30), ("auth-reset", 10, 15) })
+        options.AddPolicy(name, http => RateLimitPartition.GetFixedWindowLimiter(http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(minutes), QueueLimit = 0 }));
     options.AddPolicy("registration", httpContext =>
         RateLimitPartition.GetFixedWindowLimiter(
             httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -188,11 +207,11 @@ if (!string.IsNullOrEmpty(profilerAdmin))
         options.PopupRenderPosition = RenderPosition.BottomLeft;
         options.PopupShowTimeWithChildren = true;
         options.ResultsAuthorize = req =>
-            req.HttpContext.User?.Identity?.IsAuthenticated == true &&
-            req.HttpContext.User.Identity.Name == profilerAdmin;
+            req.HttpContext.User?.IsInRole("Admin") == true &&
+            req.HttpContext.User?.Identity?.Name == profilerAdmin;
         options.ResultsListAuthorize = req =>
-            req.HttpContext.User?.Identity?.IsAuthenticated == true &&
-            req.HttpContext.User.Identity.Name == profilerAdmin;
+            req.HttpContext.User?.IsInRole("Admin") == true &&
+            req.HttpContext.User?.Identity?.Name == profilerAdmin;
     }).AddEntityFramework();
 }
 
@@ -262,11 +281,16 @@ app.UseCookiePolicy();
 
 app.UseMiddleware<SistemaGastos.WebApp.Middleware.GlobalExceptionHandlerMiddleware>();
 
+app.Use(async (context, next) => {
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["Referrer-Policy"] = "same-origin";
+    context.Response.Headers["Content-Security-Policy"] = "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+    context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    context.Response.Headers.CacheControl = "no-store";
+    await next();
+});
 app.UseRouting();
 app.UseRateLimiter();
-
-if (!string.IsNullOrEmpty(builder.Configuration["MiniProfiler:AdminUsername"]))
-    app.UseMiniProfiler();
 
 // 7. EL ORDEN IMPORTA (AQU� ESTABA EL ERROR PRINCIPAL)
 // Primero Sesi�n -> Luego Autenticaci�n -> Al final Autorizaci�n
@@ -274,6 +298,9 @@ if (!string.IsNullOrEmpty(builder.Configuration["MiniProfiler:AdminUsername"]))
 app.UseSession();          // <--- 1. Cargar Sesi�n
 app.UseAuthentication();   // <--- 2. Descifrar Qui�n soy (FALTABA)
 app.UseAuthorization();    // <--- 3. Verificar Permisos
+
+if (!string.IsNullOrEmpty(builder.Configuration["MiniProfiler:AdminUsername"]))
+    app.UseMiniProfiler();
 
 app.MapControllerRoute(
     name: "default",

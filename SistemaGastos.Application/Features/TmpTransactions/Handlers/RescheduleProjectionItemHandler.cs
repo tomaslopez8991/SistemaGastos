@@ -1,7 +1,8 @@
-using MediatR;
+﻿using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SistemaGastos.Application.Features.TmpTransactions.Commands;
 using SistemaGastos.Application.Interfaces;
+using SistemaGastos.Application.Helpers;
 using SistemaGastos.Domain.Enums;
 using SistemaGastos.Domain.Models;
 
@@ -42,40 +43,37 @@ public class RescheduleProjectionItemHandler(IApplicationDbContext context)
 
         if (!await SourceBelongsToUser(request, cancellationToken)) return false;
 
-        var yearMonth = $"{request.Year}-{request.Month:D2}";
-        var existing = await context.ProjectionScheduleOverride.FirstOrDefaultAsync(x =>
-            x.UserID == request.UserID
-            && x.SourceType == request.SourceType
-            && x.SourceID == request.SourceID
-            && x.YearMonth == yearMonth
-            && x.OriginalDay == request.OriginalDay,
-            cancellationToken);
-
-        if (request.TargetDay == request.OriginalDay)
+        var sourceIds = new List<long> { request.SourceID };
+        if (request.ApplyToGroup)
         {
-            if (existing is not null)
+            if (request.SourceType != "TarjetaCredito") return false;
+            var cards = await context.Account.Where(a => a.UserID == request.UserID
+                && a.Type == AccountType.TarjetaCredito).ToListAsync(cancellationToken);
+            var anchor = cards.Single(a => a.ID == request.SourceID);
+            sourceIds = cards.Where(a => CreditCardAccountGroupHelper.GetKey(a) == CreditCardAccountGroupHelper.GetKey(anchor))
+                .Select(a => (long)a.ID).ToList();
+        }
+        var yearMonth = $"{request.Year:D4}-{request.Month:D2}";
+        var overrides = await context.ProjectionScheduleOverride.Where(x => x.UserID == request.UserID
+            && x.SourceType == request.SourceType && sourceIds.Contains(x.SourceID)
+            && x.YearMonth == yearMonth && x.OriginalDay == request.OriginalDay).ToListAsync(cancellationToken);
+        foreach (var id in sourceIds)
+        {
+            var existing = overrides.FirstOrDefault(x => x.SourceID == id);
+            if (request.TargetDay == request.OriginalDay)
             {
-                context.ProjectionScheduleOverride.Remove(existing);
-                await context.SaveChangesAsync(cancellationToken);
+                if (existing != null) context.ProjectionScheduleOverride.Remove(existing);
+                continue;
             }
-            return true;
-        }
-
-        if (existing is null)
-        {
-            existing = new ProjectionScheduleOverride
+            if (existing == null)
             {
-                UserID = request.UserID,
-                SourceType = request.SourceType,
-                SourceID = request.SourceID,
-                YearMonth = yearMonth,
-                OriginalDay = request.OriginalDay
-            };
-            context.ProjectionScheduleOverride.Add(existing);
+                existing = new ProjectionScheduleOverride { UserID = request.UserID, SourceType = request.SourceType,
+                    SourceID = id, YearMonth = yearMonth, OriginalDay = request.OriginalDay };
+                context.ProjectionScheduleOverride.Add(existing);
+            }
+            existing.TargetDay = request.TargetDay;
+            existing.UpdatedAt = DateTime.UtcNow;
         }
-
-        existing.TargetDay = request.TargetDay;
-        existing.UpdatedAt = DateTime.UtcNow;
         await context.SaveChangesAsync(cancellationToken);
         return true;
     }

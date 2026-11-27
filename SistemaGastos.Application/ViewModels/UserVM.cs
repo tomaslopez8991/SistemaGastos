@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -9,6 +9,7 @@ namespace SistemaGastos.Application.ViewModels
     public class UserVM
     {
         public int ID { get; set; }
+        public string CurrentPassword { get; set; } = "";
         public string Username { get; set; }
         public string Email { get; set; }
         public string Role { get; set; }

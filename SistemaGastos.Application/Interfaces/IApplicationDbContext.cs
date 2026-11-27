@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure; // Para DatabaseFacade
 using SistemaGastos.Domain.Models;
 using System.Collections.Generic;
@@ -7,6 +7,11 @@ namespace SistemaGastos.Application.Interfaces;
 
 public interface IApplicationDbContext
 {
+    DbSet<PersonalDebt> PersonalDebt { get; set; }
+    DbSet<PersonalDebtRate> PersonalDebtRate { get; set; }
+    DbSet<PersonalDebtPlan> PersonalDebtPlan { get; set; }
+    DbSet<PersonalDebtPayment> PersonalDebtPayment { get; set; }
+
     DbSet<Login> Login { get; }
     // Listamos SOLO las tablas que necesitamos tocar desde la lógica
     DbSet<CreditCardTransaction> CreditCardTransaction { get; }
@@ -15,6 +20,7 @@ public interface IApplicationDbContext
     DbSet<CreditCardProjectionScenario> CreditCardProjectionScenario { get; set; }
     DbSet<ProjectionScheduleOverride> ProjectionScheduleOverride { get; set; }
     DbSet<Transaction> Transaction { get; }
+    DbSet<Loan> Loan { get; }
     DbSet<TmpTransaction> TmpTransaction { get; }
     DbSet<Account> Account { get; }
     DbSet<Category> Category { get; }
@@ -33,5 +39,6 @@ public interface IApplicationDbContext
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
 
     // Para poder usar transacciones (BeginTransactionAsync)
+    Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?> BeginSerializableTransactionAsync(CancellationToken cancellationToken);
     DatabaseFacade Database { get; }
 }

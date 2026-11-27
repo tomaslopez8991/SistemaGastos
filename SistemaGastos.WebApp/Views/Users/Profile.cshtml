@@ -6,8 +6,8 @@
 
 <div class="container py-4"
      id="profile-container"
-     data-url-update-pass="@Url.Action("UpdatePassword", "Login")"
-     data-url-update-info="@Url.Action("UpdateInfo", "Login")"
+     data-url-update-pass="@Url.Action("UpdatePassword", "Users")"
+     data-url-update-info="@Url.Action("UpdateInfo", "Users")"
      data-intro="Tu perfil: nombre de usuario, rol y configuración de acceso al sistema."
      data-step="1">
 
@@ -74,6 +74,10 @@
                         <div class="tab-pane fade show active" id="info">
                             <h5 class="mb-4 text-muted">Información Personal</h5>
                             <form id="form-info">
+                                @Html.AntiForgeryToken()
+                                <p class="small text-body-secondary">El cambio de correo se aplica después de confirmar la nueva dirección.</p>
+                                <label for="emailCurrentPassword" class="form-label">Contraseña actual</label>
+                                <input id="emailCurrentPassword" type="password" autocomplete="current-password" class="form-control mb-3" required />
                                 <input type="hidden" id="userId" value="@Model.ID" />
                                 <div class="row g-3">
                                     <div class="col-md-6">
@@ -115,11 +119,13 @@
                         <div class="tab-pane fade" id="security">
                             <h5 class="mb-4 text-muted">Cambiar Contraseña</h5>
                             <form id="form-password">
+                                <label for="currentPass" class="form-label">Contraseña actual</label>
+                                <input id="currentPass" type="password" autocomplete="current-password" class="form-control mb-3" required />
                                 <div class="mb-3">
                                     <label class="form-label small fw-bold text-uppercase">Nueva Contraseña</label>
                                     <div class="input-group">
                                         <span class="input-group-text"><i class="fa-solid fa-key"></i></span>
-                                        <input type="password" class="form-control" id="newPass" placeholder="Mínimo 6 caracteres">
+                                        <input type="password" class="form-control" id="newPass" placeholder="Entre 12 y 128 caracteres" minlength="12" maxlength="128" autocomplete="new-password">
                                         <button class="btn btn-outline-secondary" type="button" onclick="togglePass('newPass', this)">
                                             <i class="fa-solid fa-eye"></i>
                                         </button>
